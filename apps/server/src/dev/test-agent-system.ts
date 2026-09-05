@@ -374,12 +374,23 @@ async function main(): Promise<void> {
     open?.status === "open" && openNotes.length === 1,
     `status=${open?.status} · ${openNotes.length} บันทึก`,
   );
+  const openContext =
+    renderProjectNotes(open!, openNotes, (id) => requireAgent(id).name) ?? "";
   expect(
     "บันทึกของกล่องแนบเข้า context ได้ตอนกล่องเปิด",
-    (renderProjectNotes(openNotes, (id) => requireAgent(id).name) ?? "").includes(
-      "ให้เขียนสั้น",
-    ),
+    openContext.includes("ให้เขียนสั้น"),
     "แนบแล้ว",
+  );
+  /*
+   * ชื่อเธรดคือสิ่งที่ผู้ใช้พิมพ์ตอน /แยก — เป็นบริบทที่คนคิดว่าบอกไปแล้ว
+   * เธรดที่เพิ่งแตกยังไม่มีบันทึกสักข้อ ถ้าไม่ส่งชื่อเรื่องไปด้วยจะเหลือแค่ข้อความสั้น ๆ
+   * ที่ผู้ใช้พิมพ์ต่อ ("113 ศุภิสิทธ์") ซึ่งเอเจ้นท์ตีความไม่ออกแล้วต้องถามกลับ
+   */
+  expect(
+    "ชื่อเรื่องของเธรดถูกส่งไปด้วย แม้ยังไม่มีบันทึกสักข้อ",
+    openContext.includes("เธรดทดสอบ") &&
+      (renderProjectNotes(open!, [], () => "x") ?? "").includes("เธรดทดสอบ"),
+    "ส่งชื่อเรื่องไปด้วย",
   );
 
   await setProjectSwitch(THREAD, { ignoreKnowledge: true, autoApprove: true });

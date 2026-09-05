@@ -205,8 +205,16 @@ async function replyNewThread(message: Message, title: string): Promise<void> {
     name: name.length > 90 ? `${name.slice(0, 89)}…` : name,
     autoArchiveDuration: ThreadAutoArchiveDuration.OneDay,
   });
+  /*
+   * เปิดกล่องให้เลยตั้งแต่ตรงนี้ ไม่รอข้อความแรก
+   *
+   * ชื่อเธรดคือเรื่องที่ผู้ใช้เพิ่งพิมพ์มา และมันถูกส่งเข้าพรอมป์ผ่าน projects.title
+   * — เก็บทันทีจึงแปลว่าข้อความแรกในเธรดได้บริบทนี้ไปด้วยแน่นอน ไม่ใช่ได้ตั้งแต่ข้อความที่สอง
+   */
+  await ensureProject(thread.id, name);
   await thread.send(
-    "แยกเรื่องมาคุยที่นี่ครับ — เธรดนี้มีประวัติกับกล่องของตัวเอง ไม่ปนกับในห้อง",
+    `แยกเรื่อง "${name}" มาคุยที่นี่ครับ — พิมพ์ต่อได้เลย ` +
+      "ผมรู้อยู่แล้วว่าเธรดนี้เรื่องอะไร ไม่ต้องเล่าซ้ำ",
   );
 }
 

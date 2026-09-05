@@ -78,6 +78,38 @@ async function processTask(taskId: string): Promise<void> {
 }
 
 /**
+ * ทำงานพร้อมกันได้กี่ใบ
+ *
+ * เดิมทำทีละใบ ผลคือ **งานยาวใบเดียวบล็อกทั้งระบบ** — ตอนกุ้บกิ้บใช้เวลา ๗๐ วินาที
+ * ร่างหนังสือ ข้อความ "สวัสดี" ที่พิมพ์ตามไปต้องรอจนจบ (เคยวัดได้ ๓๙ วินาทีในคิว
+ * ทั้งที่งานนั้นใช้เวลาจริง ๓ วินาที) และงานที่โฟ้ดโฟ้ดส่งต่อให้ผู้เชี่ยวชาญ
+ * ก็ต้องรอคิวเดียวกันนี้อีกทอด
+ *
+ * เวลาเกือบทั้งหมดของงานหนึ่งใบคือรอ API ตอบ ไม่ใช่ CPU ของ VPS สามใบพร้อมกัน
+ * จึงไม่กินแรงเครื่องเพิ่มอย่างมีนัยสำคัญ (pool ของ Postgres ตั้งไว้ ๑๐ connection)
+ *
+ * **ผลข้างเคียงที่ยอมรับ:** ข้อความสองข้อความที่พิมพ์ไล่กันติด ๆ อาจตอบไม่เรียงลำดับ
+ * ซึ่งอ่านออกได้เพราะคำตอบเป็น reply ใต้ข้อความของตัวเองอยู่แล้ว
+ */
+const WORKER_CONCURRENCY = 3;
+
+/** ทำงานหนึ่งใบให้จบ — ความล้มเหลวอยู่ในใบนั้น ไม่ลามไปล้มใบอื่นในชุดเดียวกัน */
+async function runOne(taskId: string): Promise<void> {
+  try {
+    await processTask(taskId);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[worker] task ${taskId} ล้มเหลว:`, error);
+
+    // เก็บความล้มเหลวไว้ที่ตัว task แล้วจบ job ปกติ
+    // ไม่ throw ต่อ เพื่อไม่ให้ worker ตายทั้งตัว
+    await markTaskFailed(taskId, message).catch(() => undefined);
+    await addTaskEvent(taskId, "failed", message).catch(() => undefined);
+    await notifyTaskFailed(taskId, message).catch(() => undefined);
+  }
+}
+
+/**
  * Worker รันอยู่ใน process เดียวกับ API server
  * แยกออกไปเป็นคนละ process ได้ตอนขึ้น VPS โดยไม่ต้องแก้โค้ดส่วนนี้
  */
@@ -86,24 +118,10 @@ export async function startWorker(): Promise<void> {
 
   await boss.work<RunTaskJob>(
     RUN_TASK_QUEUE,
-    { batchSize: 1, pollingIntervalSeconds: 1 },
+    { batchSize: WORKER_CONCURRENCY, pollingIntervalSeconds: 1 },
     async (jobs: Job<RunTaskJob>[]) => {
-      for (const job of jobs) {
-        const { taskId } = job.data;
-        try {
-          await processTask(taskId);
-        } catch (error) {
-          const message =
-            error instanceof Error ? error.message : String(error);
-          console.error(`[worker] task ${taskId} ล้มเหลว:`, error);
-
-          // เก็บความล้มเหลวไว้ที่ตัว task แล้วจบ job ปกติ
-          // ไม่ throw ต่อ เพื่อไม่ให้ worker ตายทั้งตัว
-          await markTaskFailed(taskId, message).catch(() => undefined);
-          await addTaskEvent(taskId, "failed", message).catch(() => undefined);
-          await notifyTaskFailed(taskId, message).catch(() => undefined);
-        }
-      }
+      // ทำพร้อมกัน ไม่ใช่ทีละใบ — เหตุผลอยู่ที่ WORKER_CONCURRENCY
+      await Promise.all(jobs.map((job) => runOne(job.data.taskId)));
     },
   );
 

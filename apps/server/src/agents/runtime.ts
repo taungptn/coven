@@ -378,10 +378,14 @@ export async function runAgent(args: RunAgentArgs): Promise<RunAgentResult> {
     agentName,
   );
 
-  // โน้ตของกล่อง — ปิดกล่องแล้วหยุดแนบทันที (ของยังอยู่ในตาราง ไม่ได้ลบ)
+  // ชื่อเรื่อง + โน้ตของกล่อง — ปิดกล่องแล้วหยุดแนบทันที (ของยังอยู่ในตาราง ไม่ได้ลบ)
   const projectNotes =
-    boxOpen && task.sourceRef
-      ? renderProjectNotes(await listProjectNotes(task.sourceRef), agentName)
+    boxOpen && project && task.sourceRef
+      ? renderProjectNotes(
+          project,
+          await listProjectNotes(task.sourceRef),
+          agentName,
+        )
       : undefined;
 
   const messages = buildMessages(

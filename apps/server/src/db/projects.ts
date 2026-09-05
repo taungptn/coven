@@ -89,11 +89,25 @@ export async function listProjectNotes(
  * ปิดกล่องแล้วโน้ตหยุดถูกแนบทันที แต่ยังอยู่ในตาราง เปิดกล่องใหม่แล้วกลับมาใช้ได้
  * (ลบทิ้งเมื่อไม่ใช้แล้วเป็นคนละเรื่องกับหยุดแนบ — เก็บถูกมาก แนบมีราคา)
  */
+/**
+ * บริบทของกล่อง — ชื่อเรื่อง + บันทึกที่สะสมไว้
+ *
+ * **ชื่อเรื่องต้องส่งไปด้วยเสมอ แม้ยังไม่มีบันทึกสักข้อ**
+ *
+ * เธรดที่เพิ่งแตกด้วย `/แยก ไปราชการ ศุภิสิทธิ์` ยังไม่มีบันทึก ข้อความแรกที่พิมพ์ต่อ
+ * มักสั้นมากเพราะคนพิมพ์คิดว่าบอกเรื่องไปแล้วตอนตั้งชื่อเธรด ("113 ศุภิสิทธ์")
+ * ถ้าไม่ส่งชื่อเรื่องไป เอเจ้นท์เห็นแค่ตัวเลขลอย ๆ แล้วต้องถามกลับ ซึ่งเสียทั้งเวลา
+ * และทำให้รู้สึกว่ามันไม่จำอะไรเลย ทั้งที่คนบอกไว้แล้วจริง ๆ — แค่บอกไว้ที่ชื่อเธรด
+ */
 export function renderProjectNotes(
+  project: Pick<ProjectRow, "title">,
   notes: readonly ProjectNoteRow[],
   agentName: (agentId: string) => string,
 ): string | undefined {
-  if (notes.length === 0) return undefined;
+  const header = project.title
+    ? `เรื่องของเธรดนี้ (ผู้ใช้ตั้งไว้ตอนแตกเธรด): ${project.title}`
+    : undefined;
+  if (notes.length === 0) return header;
 
   const lines: string[] = [];
   let used = 0;
@@ -104,9 +118,10 @@ export function renderProjectNotes(
     lines.unshift(line);
     used += line.length;
   }
-  if (lines.length === 0) return undefined;
+  if (lines.length === 0) return header;
 
-  return `บันทึกของโปรเจกต์นี้ (ใช้ได้จนกว่าจะปิดกล่อง):\n${lines.join("\n")}`;
+  const body = `บันทึกของโปรเจกต์นี้ (ใช้ได้จนกว่าจะปิดกล่อง):\n${lines.join("\n")}`;
+  return header ? `${header}\n\n${body}` : body;
 }
 
 export async function closeProject(
