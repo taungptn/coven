@@ -339,6 +339,8 @@ export const staff = pgTable("staff", {
   lastName: text("last_name").notNull(),
   jobTitle: text("job_title"),
   positionId: integer("position_id"),
+  standingId: integer("standing_id"),
+  subjectGroupId: integer("subject_group_id"),
   /**
    * ลำดับผู้รักษาการแทนผู้อำนวยการ — ๑ คือคนแรกที่ลงนามแทนเมื่อ ผอ. ไม่อยู่
    * null = ไม่อยู่ในลำดับ (คนส่วนใหญ่)
@@ -360,6 +362,13 @@ export const staff = pgTable("staff", {
 export const positions = pgTable("positions", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
+});
+
+/** วิทยฐานะ — ชำนาญการ · ชำนาญการพิเศษ · เชี่ยวชาญ */
+export const academicStandings = pgTable("academic_standings", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  sort: integer("sort").notNull().default(0),
 });
 
 export const departments = pgTable("departments", {

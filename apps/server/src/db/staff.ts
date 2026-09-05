@@ -1,9 +1,13 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 import { db } from "./client.js";
 import {
+  academicStandings,
+  departments,
+  positions,
   staff,
   staffLineAccounts,
+  subjectGroups,
   type StaffRow,
 } from "./schema.js";
 
@@ -308,3 +312,71 @@ export async function listLinkedAccounts(): Promise<LinkedAccountSummary[]> {
 }
 
 export type { StaffRow };
+
+
+/**
+ * ประวัติย่อของบุคลากร — ของที่ต้องใช้ตอนร่างหนังสือหรือตอบคำถามเรื่องคน
+ *
+ * แยกจาก listStaffWithLine (db/admin.ts) เพราะคนละคำถาม: ที่นั่นถามว่า
+ * "ทะเบียนมีใครบ้าง ผูก LINE แล้วหรือยัง" ส่วนที่นี่ถามว่า "คนนี้เป็นใคร"
+ * — ตำแหน่ง วิทยฐานะ กลุ่มสาระ และเป็นหัวหน้าอะไรอยู่ ซึ่งเป็นสิ่งที่ต้องเขียน
+ * ให้ถูกในหนังสือราชการ
+ */
+export interface StaffProfile {
+  id: number;
+  /** ชื่อเต็มพร้อมคำนำหน้า ตามที่ต้องพิมพ์ลงในหนังสือ */
+  name: string;
+  position: string | null;
+  /** วิทยฐานะ เช่น ชำนาญการพิเศษ */
+  standing: string | null;
+  subjectGroup: string | null;
+  jobTitle: string | null;
+  /** ลำดับผู้รักษาการแทน ผอ. — null = ไม่อยู่ในลำดับ */
+  actingOrder: number | null;
+  isActive: boolean;
+  /** ฝ่าย/กลุ่มงาน และกลุ่มสาระที่คนนี้เป็นหัวหน้า */
+  heads: string[];
+}
+
+const profileName = sql<string>`coalesce(${staff.prefix}, '') || ${staff.firstName} || ' ' || ${staff.lastName}`;
+
+export async function staffProfiles(ids?: number[]): Promise<StaffProfile[]> {
+  if (ids && ids.length === 0) return [];
+
+  const rows = await db
+    .select({
+      id: staff.id,
+      name: profileName,
+      position: positions.name,
+      standing: academicStandings.name,
+      subjectGroup: subjectGroups.name,
+      jobTitle: staff.jobTitle,
+      actingOrder: staff.actingOrder,
+      isActive: staff.isActive,
+    })
+    .from(staff)
+    .leftJoin(positions, eq(positions.id, staff.positionId))
+    .leftJoin(academicStandings, eq(academicStandings.id, staff.standingId))
+    .leftJoin(subjectGroups, eq(subjectGroups.id, staff.subjectGroupId))
+    .where(ids ? inArray(staff.id, ids) : eq(staff.isActive, true))
+    .orderBy(asc(positions.id), asc(staff.id));
+
+  // หัวหน้าอ่านจากฝั่งหน่วยงาน เพราะความสัมพันธ์เก็บไว้ที่นั่น (head_staff_id)
+  const [deps, groups] = await Promise.all([
+    db
+      .select({ name: departments.name, staffId: departments.headStaffId })
+      .from(departments),
+    db
+      .select({ name: subjectGroups.name, staffId: subjectGroups.headStaffId })
+      .from(subjectGroups),
+  ]);
+  const headOf = new Map<number, string[]>();
+  for (const unit of [...deps, ...groups]) {
+    if (unit.staffId === null) continue;
+    const list = headOf.get(unit.staffId) ?? [];
+    list.push(unit.name);
+    headOf.set(unit.staffId, list);
+  }
+
+  return rows.map((row) => ({ ...row, heads: headOf.get(row.id) ?? [] }));
+}

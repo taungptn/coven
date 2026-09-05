@@ -19,6 +19,7 @@ export const TOOL_NAMES = [
   "write_board_note",
   "remember",
   "search_records",
+  "find_staff",
   "save_certificate_draft",
 ] as const;
 
@@ -49,6 +50,7 @@ export const TOOL_INFO: Record<ToolName, ToolInfo> = {
   write_board_note: { label: "จดลงกระดานงาน (หายพร้อมงาน)", writes: false },
   remember: { label: "ขอจดความจำถาวร (ต้องอนุมัติก่อนใช้จริง)", writes: true },
   search_records: { label: "ค้นฐานข้อมูลผลงาน (อ่านอย่างเดียว)", writes: false },
+  find_staff: { label: "ค้นทะเบียนบุคลากร — ตัวคน ไม่ใช่ผลงาน (อ่านอย่างเดียว)", writes: false },
   save_certificate_draft: {
     label: "บันทึกร่างเกียรติบัตรของครู",
     writes: true,

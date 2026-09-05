@@ -1,5 +1,6 @@
 import { makeAskAgent } from "./impl/ask-agent.js";
 import { makeDelegate } from "./impl/delegate.js";
+import { makeFindStaff } from "./impl/find-staff.js";
 import { makeListTaskFiles } from "./impl/list-task-files.js";
 import { makeReadTaskFile } from "./impl/read-task-file.js";
 import { makeRemember } from "./impl/remember.js";
@@ -17,6 +18,7 @@ export type BuiltTool =
   | ReturnType<typeof makeWriteBoardNote>
   | ReturnType<typeof makeRemember>
   | ReturnType<typeof makeSearchRecords>
+  | ReturnType<typeof makeFindStaff>
   | ReturnType<typeof makeListTaskFiles>
   | ReturnType<typeof makeReadTaskFile>
   | ReturnType<typeof makeSaveOutput>
@@ -33,6 +35,7 @@ const FACTORIES: Record<
   write_board_note: makeWriteBoardNote,
   remember: makeRemember,
   search_records: makeSearchRecords,
+  find_staff: makeFindStaff,
   list_task_files: makeListTaskFiles,
   read_task_file: makeReadTaskFile,
   save_output: makeSaveOutput,

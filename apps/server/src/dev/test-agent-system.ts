@@ -264,6 +264,15 @@ async function main(): Promise<void> {
       !moodsanNames.includes("write_board_note"),
     moodsanNames.join(", "),
   );
+  /*
+   * ทะเบียนบุคลากรคือข้อมูลของครูทุกคน มุดสังคุยกับครูทุกคนทาง LINE
+   * ถ้าค้นได้ ครูจะถามข้อมูลของเพื่อนผ่านมันได้ทันที — กฎข้อ ๔ ของ CLAUDE.md
+   */
+  expect(
+    "โฟ้ดโฟ้ดค้นทะเบียนบุคลากรได้ แต่น้องมุดสังห้ามค้น",
+    names.includes("find_staff") && !moodsanNames.includes("find_staff"),
+    `fodfod=${names.includes("find_staff")} moodsan=${moodsanNames.includes("find_staff")}`,
+  );
 
   // ── ความจำรายตัว ───────────────────────────────────────────────
   const pendingNote = await addNote({
