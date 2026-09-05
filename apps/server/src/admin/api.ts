@@ -81,6 +81,13 @@ const staffBody = z.object({
   firstName: z.string().trim().min(1, "ต้องกรอกชื่อ").max(120),
   lastName: z.string().trim().min(1, "ต้องกรอกนามสกุล").max(120),
   jobTitle: z.string().trim().max(160).nullish(),
+  /**
+   * ลำดับผู้รักษาการแทน ผอ. — ส่งค่าว่างมาแปลว่าถอดออกจากลำดับ
+   * จำกัดไม่เกิน ๙๙ เพราะเป็นลำดับคน ไม่ใช่รหัส เลขเกินนี้คือพิมพ์ผิดแน่ ๆ
+   */
+  actingOrder: z
+    .union([z.coerce.number().int().min(1).max(99), z.literal("")])
+    .nullish(),
   /** รหัส ๖ หลัก — ส่งค่าว่างมาแปลว่าลบรหัสทิ้ง */
   pin: z
     .union([z.string().trim().regex(/^\d{6}$/, "รหัสต้องเป็นตัวเลข 6 หลัก"), z.literal("")])
@@ -92,29 +99,38 @@ const staffBody = z.object({
 /** ช่องที่เว้นว่างต้องเก็บเป็นค่าว่างจริง ไม่ใช่สตริงเปล่า — ตัวกรองและรายงานเช็ค "ไม่มีค่า" */
 function cleanStaff<T extends Record<string, unknown>>(data: T) {
   const blank = (v: unknown) => (v === "" || v === undefined ? null : (v as string | null));
+  const num = (v: unknown) =>
+    v === "" || v === undefined || v === null ? null : Number(v);
   return {
     ...data,
     prefix: blank(data.prefix),
     jobTitle: blank(data.jobTitle),
+    actingOrder: num(data.actingOrder),
     pin: blank(data.pin),
     phone: blank(data.phone),
     email: blank(data.email),
-  } as T & { prefix: string | null; jobTitle: string | null; pin: string | null; phone: string | null; email: string | null };
+  } as T & { prefix: string | null; jobTitle: string | null; actingOrder: number | null; pin: string | null; phone: string | null; email: string | null };
 }
 
 /**
- * รหัสซ้ำกับคนอื่น — แปลง unique violation ของ Postgres ให้อ่านรู้เรื่อง
+ * ค่าซ้ำกับคนอื่น — แปลง unique violation ของ Postgres ให้อ่านรู้เรื่อง
  *
  * ต้องไล่ดู .cause ด้วย เพราะ Drizzle ห่อ error ของ pg ไว้อีกชั้น
  * ข้อความชั้นนอกเป็นคำสั่ง SQL ทั้งก้อน ซึ่งเอาไปโชว์ให้ผู้ใช้อ่านไม่ได้
+ *
+ * ตอนนี้ตาราง staff มีสองช่องที่ห้ามซ้ำ (รหัส ๖ หลัก · ลำดับรักษาการ) จึงต้องดู
+ * ชื่อ constraint ก่อน ไม่งั้นคนที่ตั้งลำดับชนกันจะได้ข้อความเรื่องรหัสซึ่งไม่เกี่ยวเลย
  */
-function pinTaken(error: unknown): string {
+function saveConflict(error: unknown): string {
   let current: unknown = error;
   while (current instanceof Error) {
     const code = (current as { code?: unknown }).code;
-    const constraint = (current as { constraint?: unknown }).constraint;
-    if (code === "23505" || constraint === "staff_pin_unique"
-        || current.message.includes("staff_pin_unique")) {
+    const constraint = String((current as { constraint?: unknown }).constraint ?? "");
+    const text = constraint + " " + current.message;
+    if (text.includes("staff_acting_order_unique")) {
+      return "ลำดับรักษาการนี้มีคนอยู่แล้ว — ถอดของคนเดิมออกก่อน หรือใช้ลำดับอื่น";
+    }
+    if (code === "23505" || text.includes("staff_pin_unique")) {
       return "รหัส 6 หลักนี้มีคนใช้แล้ว ใช้เลขอื่นหรือกดสุ่มรหัสใหม่";
     }
     current = current.cause;
@@ -615,7 +631,7 @@ export async function registerAdminApi(app: FastifyInstance): Promise<void> {
       const id = await createStaff(cleanStaff(parsed.data));
       return reply.code(201).send({ id });
     } catch (error) {
-      return reply.code(409).send({ error: pinTaken(error) });
+      return reply.code(409).send({ error: saveConflict(error) });
     }
   });
 
@@ -637,7 +653,7 @@ export async function registerAdminApi(app: FastifyInstance): Promise<void> {
         });
         return ok ? reply.send({ ok: true }) : reply.code(404).send({ error: "ไม่พบบุคลากรคนนี้" });
       } catch (error) {
-        return reply.code(409).send({ error: pinTaken(error) });
+        return reply.code(409).send({ error: saveConflict(error) });
       }
     },
   );

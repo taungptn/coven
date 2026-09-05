@@ -333,11 +333,42 @@ export const staff = pgTable("staff", {
   firstName: text("first_name").notNull(),
   lastName: text("last_name").notNull(),
   jobTitle: text("job_title"),
+  positionId: integer("position_id"),
+  /**
+   * ลำดับผู้รักษาการแทนผู้อำนวยการ — ๑ คือคนแรกที่ลงนามแทนเมื่อ ผอ. ไม่อยู่
+   * null = ไม่อยู่ในลำดับ (คนส่วนใหญ่)
+   */
+  actingOrder: integer("acting_order"),
   /** รหัส ๖ หลักที่ผู้ดูแลตั้งและแจกให้ครู — ยังไม่ได้ใช้ยืนยันตัวตนที่ไหน */
   pin: text("pin"),
   phone: text("phone"),
   email: text("email"),
   isActive: boolean("is_active").notNull().default(true),
+});
+
+/**
+ * ตำแหน่ง · ฝ่าย/กลุ่มงาน · กลุ่มสาระ — DDL จริงอยู่ที่ 0004_staff.sql
+ *
+ * ทั้งสามตารางมีมาตั้งแต่ตอนนำเข้าทะเบียนบุคลากร แต่ไม่เคยมีโค้ดฝั่งแอปอ่าน
+ * เพิ่งมาใช้ตอนประกอบบริบทโรงเรียนให้เอเจ้นท์ร่างหนังสือ (db/school.ts)
+ */
+export const positions = pgTable("positions", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+});
+
+export const departments = pgTable("departments", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  headStaffId: integer("head_staff_id"),
+  sort: integer("sort").notNull().default(0),
+});
+
+export const subjectGroups = pgTable("subject_groups", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  headStaffId: integer("head_staff_id"),
+  sort: integer("sort").notNull().default(0),
 });
 
 export const staffLineAccounts = pgTable(

@@ -375,6 +375,8 @@ export interface StaffWithLine {
   firstName: string;
   lastName: string;
   jobTitle: string | null;
+  /** ลำดับผู้รักษาการแทน ผอ. — null = ไม่อยู่ในลำดับ */
+  actingOrder: number | null;
   pin: string | null;
   phone: string | null;
   email: string | null;
@@ -397,6 +399,7 @@ export async function listStaffWithLine(): Promise<StaffWithLine[]> {
       firstName: staff.firstName,
       lastName: staff.lastName,
       jobTitle: staff.jobTitle,
+      actingOrder: staff.actingOrder,
       pin: staff.pin,
       phone: staff.phone,
       email: staff.email,
@@ -420,6 +423,7 @@ export interface UpdateStaffArgs {
   firstName?: string;
   lastName?: string;
   jobTitle?: string | null;
+  actingOrder?: number | null;
   phone?: string | null;
   email?: string | null;
   isActive?: boolean;
@@ -455,6 +459,7 @@ export async function createStaff(args: {
   firstName: string;
   lastName: string;
   jobTitle?: string | null;
+  actingOrder?: number | null;
   pin?: string | null;
   phone?: string | null;
   email?: string | null;

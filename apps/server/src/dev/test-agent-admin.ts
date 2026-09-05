@@ -22,7 +22,7 @@ import {
 import { config } from "../config.js";
 import { closeDb, db } from "../db/client.js";
 import { createTask, deleteTask } from "../db/repo.js";
-import { agentVersions } from "../db/schema.js";
+import { agentVersions, staff } from "../db/schema.js";
 
 const results: Array<{ name: string; ok: boolean; detail: string }> = [];
 const expect = (name: string, ok: boolean, detail: unknown): void => {
@@ -197,6 +197,43 @@ async function main(): Promise<void> {
     "คืนค่าจากไฟล์แล้วกลับไปใช้ไฟล์ในโค้ด",
     (await loadSkill("fodfod-dispatcher")).files[0]?.text === fileBody,
     "ตรงกับไฟล์",
+  );
+
+  /*
+   * บริบทโรงเรียนต้องมาจากทะเบียนบุคลากรสด ๆ ไม่ใช่สำเนาที่พิมพ์ค้างไว้ในไฟล์
+   *
+   * เคยเก็บชื่อ ผอ. กับผู้รักษาการไว้ใน context/school_context.md ผลคือมีความจริงสองชุด
+   * วันที่เปลี่ยนตัวจริง ๆ ฝั่งไฟล์ค้างเป็นของเก่าเงียบ ๆ แล้วหนังสือทุกฉบับลงชื่อผิด
+   * เทสต์นี้จึงตรวจ "แก้ที่ทะเบียนแล้วพรอมป์เปลี่ยนตาม" ซึ่งเป็นทั้งหมดของการย้ายครั้งนั้น
+   */
+  const [actor] = await db
+    .insert(staff)
+    .values({
+      prefix: "นาย",
+      firstName: "[TEST]รักษาการ",
+      lastName: "ทดสอบ",
+      actingOrder: 99,
+      isActive: true,
+    })
+    .returning({ id: staff.id });
+
+  const schoolPart = (await loadSkill("thai-official-document")).files.find(
+    (file) => file.path === "db:school",
+  );
+  expect(
+    "สกิลหนังสือราชการได้บริบทโรงเรียนจากฐานข้อมูล",
+    (schoolPart?.text ?? "").includes("[TEST]รักษาการ ทดสอบ"),
+    schoolPart ? `${schoolPart.text.length} ตัวอักษร` : "ไม่มีก้อน db:school",
+  );
+
+  await db.delete(staff).where(eq(staff.id, actor?.id ?? -1));
+  const afterRemove = (await loadSkill("thai-official-document")).files.find(
+    (file) => file.path === "db:school",
+  );
+  expect(
+    "ถอดออกจากทะเบียนแล้วหายจากพรอมป์ทันที (ไม่มีการแคชค้าง)",
+    !(afterRemove?.text ?? "").includes("[TEST]รักษาการ"),
+    "ไม่เหลือค้าง",
   );
 
   const orphan = await call("PATCH", "/api/admin/skills/school_context", { body: "x" });

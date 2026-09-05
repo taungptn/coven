@@ -133,6 +133,47 @@ async function main(): Promise<void> {
     .from(teacherRecords).where(eq(teacherRecords.id, newId));
   expect("ลบรายการได้", removed.statusCode === 200 && left.length === 0, `เหลือ ${left.length} แถว`);
 
+  /*
+   * ── ลำดับผู้รักษาการแทน ผอ. ────────────────────────────────
+   *
+   * กุ้บกิ้บใช้ลำดับนี้เลือกผู้ลงนามตอนร่างหนังสือ ลำดับซ้ำกันเมื่อไหร่ก็เท่ากับ
+   * ให้มันเลือกเองว่าใครเซ็น — ฐานจึงมี unique index กันไว้ และหน้าเว็บต้องได้
+   * ข้อความที่บอกเรื่องลำดับ ไม่ใช่ข้อความเรื่องรหัส ๖ หลักซึ่งเป็นอีก unique หนึ่ง
+   */
+  const [actorA] = await db.insert(staff)
+    .values({ prefix: "นาย", firstName: "[ADMIN]รักษาการหนึ่ง", lastName: "ทดสอบ", isActive: true })
+    .returning({ id: staff.id });
+  const [actorB] = await db.insert(staff)
+    .values({ prefix: "นาย", firstName: "[ADMIN]รักษาการสอง", lastName: "ทดสอบ", isActive: true })
+    .returning({ id: staff.id });
+
+  const setOrder = (id: number, actingOrder: string | number) =>
+    app.inject({
+      method: "PATCH", url: `/api/admin/staff/${id}`, headers: auth,
+      payload: {
+        firstName: "[ADMIN]รักษาการ", lastName: "ทดสอบ", actingOrder,
+      },
+    });
+
+  const gotOrder = await setOrder(actorA!.id, 97);
+  const [savedA] = await db.select({ order: staff.actingOrder })
+    .from(staff).where(eq(staff.id, actorA!.id));
+  expect("ตั้งลำดับรักษาการจากหน้าเว็บได้",
+    gotOrder.statusCode === 200 && savedA?.order === 97, `ได้ลำดับ ${savedA?.order ?? "—"}`);
+
+  const clash = await setOrder(actorB!.id, 97);
+  expect("ลำดับซ้ำกัน → ปฏิเสธพร้อมบอกว่าเป็นเรื่องลำดับ ไม่ใช่เรื่องรหัส",
+    clash.statusCode === 409 && clash.body.includes("ลำดับรักษาการ"),
+    `${clash.statusCode} · ${clash.body.slice(0, 60)}`);
+
+  const cleared = await setOrder(actorA!.id, "");
+  const [emptied] = await db.select({ order: staff.actingOrder })
+    .from(staff).where(eq(staff.id, actorA!.id));
+  expect("เว้นว่าง = ถอดออกจากลำดับ (ไม่ใช่เก็บเป็นศูนย์)",
+    cleared.statusCode === 200 && emptied?.order === null, String(emptied?.order));
+
+  await db.delete(staff).where(like(staff.firstName, "[ADMIN]%"));
+
   // ── ข้อความตอบกลับ ─────────────────────────────────────────
   const before = await getTemplate("out_of_scope");
   const edit = await app.inject({

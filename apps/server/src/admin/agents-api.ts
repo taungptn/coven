@@ -133,7 +133,7 @@ export async function registerAgentAdminApi(app: FastifyInstance): Promise<void>
         name: agent.skill,
         description: loaded?.description ?? "",
         body: loaded?.files[0]?.text ?? "",
-        // ไฟล์ประกอบ (context/*) อ่านอย่างเดียว — เป็นข้อเท็จจริงขององค์กรที่ควรผ่าน git
+        // ของที่แนบท้าย — แก้จากหน้านี้ไม่ได้ (ไฟล์ในโฟลเดอร์แก้ผ่าน git · db:* แก้ที่ต้นทางในฐาน)
         attached: (loaded?.files ?? []).slice(1).map((file) => ({
           path: file.path,
           text: file.text,

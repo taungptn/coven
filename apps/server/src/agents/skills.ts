@@ -3,6 +3,7 @@ import { dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { getSkillOverride } from "../db/agent-config.js";
+import { schoolContextText } from "../db/school.js";
 import { listAgents } from "./registry.js";
 
 const skillsDir = join(dirname(fileURLToPath(import.meta.url)), "../skills");
@@ -14,6 +15,10 @@ const skillsDir = join(dirname(fileURLToPath(import.meta.url)), "../skills");
  *   ├── SKILL.md          ← frontmatter (name · description · attach) + เนื้อกฎการทำงาน
  *   └── context/*.md      ← ไฟล์ประกอบที่ประกาศไว้ใน attach
  *
+ * นอกจากไฟล์ attach ยังรับ `db:<ชื่อ>` ได้ด้วย ซึ่งเป็นข้อความที่ประกอบสดจากฐานข้อมูล
+ * (ดู DB_SOURCES) — ใช้กับข้อเท็จจริงที่เปลี่ยนได้ตลอดอย่างชื่อผู้บริหาร ที่เขียนใส่ไฟล์
+ * ไม่ได้เพราะจะกลายเป็นความจริงชุดที่สองซึ่งค้างเป็นของเก่าโดยไม่มีอะไรฟ้อง
+ *
  * ทำไมถึงเป็นโฟลเดอร์ ไม่ใช่ไฟล์เดียว: ของบางอย่างเป็น "ความรู้ที่ไม่ใช่กฎ" —
  * บริบทโรงเรียน ตัวอย่างหนังสือจริง เทมเพลต — ปนลงในไฟล์กฎแล้วอ่านยากทั้งคู่
  * และแยกไฟล์ยังทำให้เห็นในหน้า dashboard ได้ว่าโมเดลได้รับอะไรไปบ้างเป็นท่อน ๆ
@@ -23,10 +28,19 @@ const skillsDir = join(dirname(fileURLToPath(import.meta.url)), "../skills");
  * จะเพิ่มหนึ่งเทิร์นให้ทุกงานโดยไม่ได้ประหยัดอะไร (พรอมป์ถูกแคชอยู่แล้ว)
  */
 export interface SkillFile {
-  /** ชื่อที่แสดงว่าเนื้อนี้มาจากไหน เช่น "SKILL.md" หรือ "context/school_context.md" */
+  /** ชื่อที่แสดงว่าเนื้อนี้มาจากไหน เช่น "SKILL.md" หรือ "db:school" */
   path: string;
   text: string;
 }
+
+/**
+ * แหล่งข้อมูลสดที่ประกาศใน attach ได้ — คีย์คือส่วนที่ตามหลัง `db:`
+ *
+ * ไม่แคชและไม่มีวันแคช เพราะจุดประสงค์ทั้งหมดของมันคือ "ตรงกับฐานเสมอ"
+ */
+const DB_SOURCES: Record<string, () => Promise<string>> = {
+  school: schoolContextText,
+};
 
 export interface LoadedSkill {
   name: string;
@@ -41,7 +55,14 @@ export interface LoadedSkill {
  * แคชเฉพาะของที่อ่านจากดิสก์ — ไฟล์ในโค้ดไม่เปลี่ยนระหว่างที่โปรเซสยังรันอยู่
  * ส่วนฉบับที่แก้จากหน้าเว็บถูกทาบทับทีหลังทุกครั้ง จึงไม่มีทางค้างเป็นของเก่า
  */
-const diskCache = new Map<string, { description: string; files: SkillFile[] }>();
+interface SkillFolder {
+  description: string;
+  files: SkillFile[];
+  /** ชื่อแหล่งข้อมูลสดที่ประกาศไว้ (ยังไม่ได้อ่าน — อ่านตอน loadSkill ทุกครั้ง) */
+  sources: string[];
+}
+
+const diskCache = new Map<string, SkillFolder>();
 
 export function clearSkillCache(): void {
   diskCache.clear();
@@ -112,16 +133,40 @@ export async function loadSkill(name: string): Promise<LoadedSkill> {
     name,
     description: fromDisk.description,
     // ฉบับที่แก้จากหน้าเว็บแทนที่เฉพาะเนื้อ SKILL.md ไฟล์ประกอบยังมาจากโค้ดเสมอ
-    files: fromDisk.files.map((file, i) =>
-      i === 0 && override !== undefined ? { ...file, text: override } : file,
-    ),
+    files: [
+      ...fromDisk.files.map((file, i) =>
+        i === 0 && override !== undefined ? { ...file, text: override } : file,
+      ),
+      ...(await readSources(name, fromDisk.sources)),
+    ],
     edited: override !== undefined,
   };
 }
 
-async function readSkillFolder(
-  name: string,
-): Promise<{ description: string; files: SkillFile[] }> {
+/**
+ * อ่านแหล่งข้อมูลสดที่สกิลประกาศไว้
+ *
+ * ฐานล่มไม่ควรทำให้เอเจ้นท์ทำงานไม่ได้เลย — ร่างหนังสือโดยไม่รู้ชื่อ ผอ. ยังมีประโยชน์
+ * (สกิลสั่งให้เว้นจุดไข่ปลาไว้เมื่อไม่รู้อยู่แล้ว) ดีกว่าตอบว่าทำไม่ได้
+ */
+async function readSources(skill: string, sources: string[]): Promise<SkillFile[]> {
+  const files: SkillFile[] = [];
+  for (const key of sources) {
+    const read = DB_SOURCES[key];
+    if (!read) {
+      console.error(`[skills] ${skill}: ไม่รู้จักแหล่งข้อมูล db:${key} — ข้าม`);
+      continue;
+    }
+    try {
+      files.push({ path: `db:${key}`, text: await read() });
+    } catch (error) {
+      console.error(`[skills] ${skill}: อ่าน db:${key} ไม่ได้ — ทำงานต่อโดยไม่มีก้อนนี้`, error);
+    }
+  }
+  return files;
+}
+
+async function readSkillFolder(name: string): Promise<SkillFolder> {
   const folder = join(skillsDir, name);
   let raw: string;
   try {
@@ -132,8 +177,13 @@ async function readSkillFolder(
 
   const { meta, body } = splitFrontmatter(raw);
   const files: SkillFile[] = [{ path: "SKILL.md", text: body }];
+  const sources: string[] = [];
 
   for (const relative of meta.attach) {
+    if (relative.startsWith("db:")) {
+      sources.push(relative.slice(3));
+      continue;
+    }
     const full = insideSkill(folder, relative);
     if (!full) {
       console.error(`[skills] ${name}: attach ชี้ออกนอกโฟลเดอร์ — ข้าม ${relative}`);
@@ -147,7 +197,7 @@ async function readSkillFolder(
     }
   }
 
-  const loaded = { description: meta.description, files };
+  const loaded: SkillFolder = { description: meta.description, files, sources };
   diskCache.set(name, loaded);
   return loaded;
 }

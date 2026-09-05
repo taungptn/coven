@@ -2037,12 +2037,16 @@ async function showStaff() {
   const rows = await api("/staff");
   $("#main").innerHTML = '<div class="bar"><button class="btn" id="addStaff">+ เพิ่มบุคลากร</button>'
     + '<span class="muted">ทั้งหมด ' + rows.length + " คน · มีรหัสแล้ว "
-    + rows.filter((r) => r.pin).length + " คน</span></div>"
+    + rows.filter((r) => r.pin).length + " คน · อยู่ในลำดับรักษาการ "
+    + rows.filter((r) => r.actingOrder).length + " คน</span></div>"
     + '<div class="wrap"><table><thead><tr><th>ชื่อ</th><th>หน้าที่</th><th>รหัส</th>'
     + "<th>บัญชี LINE</th><th>ผูกเมื่อ</th><th>ผลงาน</th><th></th></tr></thead><tbody>"
     + rows.map((r) =>
         "<tr><td>" + esc(r.name)
-        + (r.isActive ? "" : ' <span class="pill off">พ้นหน้าที่</span>') + "</td>"
+        + (r.isActive ? "" : ' <span class="pill off">พ้นหน้าที่</span>')
+        /* คนที่อยู่ในลำดับรักษาการมีไม่กี่คน ใส่เป็นป้ายข้างชื่อพอ ไม่ต้องเปลืองทั้งคอลัมน์ */
+        + (r.actingOrder ? ' <span class="pill">รักษาการลำดับ ' + r.actingOrder + "</span>" : "")
+        + "</td>"
         + '<td class="muted">' + esc(r.jobTitle || "—") + "</td>"
         /* ไม่โชว์ตัวเลขในตาราง — เปิดดูได้ในหน้าต่างแก้ไข จะได้ไม่ติดไปกับภาพหน้าจอ */
         + "<td>" + (r.pin
@@ -2086,7 +2090,7 @@ function editStaff(row) {
   // row = null คือกำลังเพิ่มคนใหม่ — ใช้หน้าต่างเดียวกัน ต่างกันแค่ค่าตั้งต้นกับปลายทางตอนบันทึก
   const isNew = !row;
   row = row || { prefix: "", firstName: "", lastName: "", jobTitle: "", pin: "",
-    phone: "", email: "", isActive: true, recordCount: 0, lineUserId: null };
+    actingOrder: null, phone: "", email: "", isActive: true, recordCount: 0, lineUserId: null };
 
   $("#dlgForm").innerHTML =
     "<h2 style='margin:0 0 14px;font-size:17px'>" + (isNew ? "เพิ่มบุคลากร" : "แก้ไขข้อมูลบุคลากร") + "</h2>"
@@ -2098,6 +2102,12 @@ function editStaff(row) {
     + '<input name="s_last" required value="' + esc(row.lastName ?? "") + '"></div>'
     + '<div class="field"><label>หน้าที่ / ตำแหน่ง</label>'
     + '<input name="s_job" value="' + esc(row.jobTitle ?? "") + '"></div>'
+    + '<div class="field"><label>ลำดับรักษาการแทน ผอ. (ไม่บังคับ)</label>'
+    + '<input name="s_acting" inputmode="numeric" style="width:90px;text-align:center" value="'
+    + esc(row.actingOrder == null ? "" : String(row.actingOrder)) + '">'
+    + '<p class="muted" style="margin:4px 0 0;font-size:12px">'
+    + "ใส่ 1 ให้คนที่ลงนามแทนเป็นคนแรกเมื่อ ผอ. ไม่อยู่ แล้วไล่ 2 3 4 ตามลำดับ · เว้นว่างถ้าไม่อยู่ในลำดับ<br>"
+    + "กุ้บกิ้บใช้ลำดับนี้เลือกผู้ลงนามตอนร่างหนังสือราชการ</p></div>"
     + '<div class="field"><label>รหัส 6 หลัก (ไม่บังคับ)</label>'
     + '<div style="display:flex;gap:8px;align-items:center">'
     + '<input name="s_pin" id="sPin" maxlength="6" inputmode="numeric" style="width:120px;text-align:center;letter-spacing:3px" value="' + esc(row.pin ?? "") + '">'
@@ -2134,6 +2144,7 @@ function editStaff(row) {
       firstName: String(fieldValue(form, "s_first")).trim(),
       lastName: String(fieldValue(form, "s_last")).trim(),
       jobTitle: String(fieldValue(form, "s_job")).trim(),
+      actingOrder: String(fieldValue(form, "s_acting")).trim(),
       pin: String(fieldValue(form, "s_pin")).trim(),
       phone: String(fieldValue(form, "s_phone")).trim(),
       email: String(fieldValue(form, "s_email")).trim(),
@@ -2145,6 +2156,10 @@ function editStaff(row) {
     }
     if (body.pin && !/^\d{6}$/.test(body.pin)) {
       $("#dlgErr").textContent = "รหัสต้องเป็นตัวเลข 6 หลักพอดี";
+      return;
+    }
+    if (body.actingOrder && !/^\d{1,2}$/.test(body.actingOrder)) {
+      $("#dlgErr").textContent = "ลำดับรักษาการต้องเป็นตัวเลข เช่น 1 2 3";
       return;
     }
     const done = busy($("#save"));
@@ -2450,16 +2465,21 @@ function agSkills() {
     + '<button class="btn sm" id="skillSave">บันทึกเนื้อสกิล</button>'
     + (skill.isDefault ? "" : '<button class="btn ghost sm" id="skillReset">คืนค่าจากไฟล์</button>')
     + '<span class="muted" id="skillMsg"></span></div></div>'
-    // ไฟล์ประกอบในโฟลเดอร์สกิล — อ่านอย่างเดียว เพราะเป็นข้อเท็จจริงขององค์กร
-    // (ใครเป็นผู้ลงนาม ฝ่ายมีอะไรบ้าง) ที่ควรแก้พร้อมโค้ดและผ่าน git
+    /*
+     * ของที่แนบท้ายสกิล — แก้จากหน้านี้ไม่ได้ แต่ไม่ได้แปลว่าแก้ไม่ได้เลย
+     * ชื่อขึ้นต้นด้วย db: คือข้อความที่ประกอบสดจากฐานข้อมูล จุดที่แก้จริงอยู่ที่หน้าอื่น
+     * จึงต้องบอกให้ชัดว่าหน้าไหน ไม่งั้นคนอ่านจะเข้าใจว่าต้องรอโปรแกรมเมอร์
+     */
     + (skill.attached.length === 0 ? "" :
-        '<div class="tpl"><h3>ไฟล์ประกอบที่แนบไปด้วยทุกครั้ง</h3>'
+        '<div class="tpl"><h3>ข้อมูลที่แนบไปด้วยทุกครั้ง</h3>'
         + '<p class="muted" style="margin:2px 0 10px">ประกาศไว้ใน frontmatter ช่อง <b>attach</b>'
-        + " ของ SKILL.md · แก้ได้ในโค้ดเท่านั้น ไม่ใช่จากหน้านี้"
-        + " เพราะเป็นข้อเท็จจริงขององค์กรที่ควรผ่าน git</p>"
+        + " ของ SKILL.md · แก้จากหน้านี้ไม่ได้</p>"
         + skill.attached.map((f) =>
             '<div class="agnote"><div class="grow"><b>' + esc(f.path) + "</b>"
             + '<span class="muted"> ' + f.chars.toLocaleString("th-TH") + " ตัวอักษร</span>"
+            + '<div class="muted">' + (f.path.slice(0, 3) === "db:"
+                ? "ดึงจากฐานข้อมูลสด ๆ ทุกครั้งที่ทำงาน · แก้ที่หน้าจัดการบุคลากร"
+                : "ไฟล์ในโฟลเดอร์สกิล · แก้ในโค้ดเท่านั้น (ผ่าน git)") + "</div>"
             + '<div class="muted">' + esc(cut(f.text.replace(/\n+/g, " "), 200)) + "</div>"
             + "</div></div>").join("")
         + "</div>");
