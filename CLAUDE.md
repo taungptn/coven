@@ -27,7 +27,8 @@
 |---|---|
 | `agents/definitions/*.ts` | นิยามเอเจ้นท์: สิทธิ์ · โมเดล · effort · ความจำ · ไฟล์สกิล |
 | `agents/runtime.ts` | ลูปเรียกโมเดล — ประกอบพรอมป์ · แนบไฟล์/กระดาน/ความจำ · คุมเพดานเงิน |
-| `skills/*.md` | กฎการทำงานของเอเจ้นท์ (หนึ่งตัวหนึ่งไฟล์) แก้ได้จากหน้าเว็บด้วย |
+| `skills/<ชื่อ>/SKILL.md` | กฎการทำงาน (frontmatter: name · description · attach) — หนึ่งเอเจ้นท์หนึ่งสกิล · เนื้อ SKILL.md แก้จากหน้าเว็บได้ |
+| `skills/<ชื่อ>/context/*.md` | ไฟล์ประกอบที่ประกาศใน `attach` — ข้อเท็จจริงขององค์กร แก้ในโค้ดเท่านั้น (ผ่าน git) |
 | `tools/impl/*.ts` + `tools/registry.ts` | เครื่องมือ + **จุดบังคับสิทธิ์จริง** |
 | `db/` | schema · migration · การอ่านเขียนข้อมูล (กระดานงาน ความจำ โปรเจกต์ เส้นทาง) |
 | `queue/` | pg-boss + worker (อยู่ใน process เดียวกับ API) |
@@ -91,7 +92,8 @@ done
 ## เวลาจะแก้อะไร ให้ดูที่นี่ก่อน
 
 - ข้อความที่ครูเห็นทาง LINE → แก้ในฐานข้อมูล ค่าเริ่มต้นที่ `db/templates.ts`
-- กฎการอ่านเกียรติบัตร → `skills/moodsan.md`
+- กฎการอ่านเกียรติบัตร → `skills/moodsan/SKILL.md`
+- ผู้ลงนาม/ฝ่ายงาน/เลขที่หนังสือของโรงเรียน → `skills/thai-official-document/context/school_context.md`
 - ค่าของเอเจ้นท์ (โมเดล · effort · สิทธิ์ · ความจำ) → `agents/definitions/` หรือแก้ทับที่ `/admin/agents`
 - เพิ่มเครื่องมือใหม่ → `tools/impl/` + ลงทะเบียนใน `tools/types.ts` (พร้อม `TOOL_INFO`) และ `tools/registry.ts`
 - งานที่ค้างไว้พร้อมเหตุผลและผลสำรวจ → `docs/backlog/`

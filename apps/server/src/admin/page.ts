@@ -2434,12 +2434,13 @@ function agIdentity() {
 function agSkills() {
   const skill = AG.skill;
   $("#agbody").innerHTML =
-    '<p class="muted" style="margin-top:0">หนึ่งเอเจ้นท์มีสกิลไฟล์เดียว และเห็นเฉพาะของตัวเอง'
+    '<p class="muted" style="margin-top:0">หนึ่งเอเจ้นท์มีสกิลเดียว และเห็นเฉพาะของตัวเอง'
     + " — สกิลคือกฎการทำงานที่ถูกต่อท้าย system prompt ทุกครั้ง"
-    + " เอเจ้นท์แก้สกิลของตัวเองไม่ได้ มีแต่หน้านี้ที่แก้ได้</p>"
+    + " เอเจ้นท์แก้สกิลของตัวเองไม่ได้ มีแต่หน้านี้ที่แก้ได้<br>"
+    + esc(skill.description || "(ยังไม่ได้เขียนคำอธิบายใน frontmatter)") + "</p>"
     + '<div class="tpl">'
     + '<div class="bar" style="margin-bottom:8px">'
-    + "<b>" + esc(skill.name) + ".md</b>"
+    + "<b>" + esc(skill.name) + "/SKILL.md</b>"
     + (skill.isDefault ? '<span class="muted">ตรงกับไฟล์ในโค้ด</span>' : '<span class="pill">แก้ไขแล้ว</span>')
     + '<span class="muted" id="skillChars"></span>'
     + '<button class="btn ghost sm" id="agFullPrompt" style="margin-left:auto">'
@@ -2448,7 +2449,20 @@ function agSkills() {
     + '<div class="bar" style="margin-top:8px">'
     + '<button class="btn sm" id="skillSave">บันทึกเนื้อสกิล</button>'
     + (skill.isDefault ? "" : '<button class="btn ghost sm" id="skillReset">คืนค่าจากไฟล์</button>')
-    + '<span class="muted" id="skillMsg"></span></div></div>';
+    + '<span class="muted" id="skillMsg"></span></div></div>'
+    // ไฟล์ประกอบในโฟลเดอร์สกิล — อ่านอย่างเดียว เพราะเป็นข้อเท็จจริงขององค์กร
+    // (ใครเป็นผู้ลงนาม ฝ่ายมีอะไรบ้าง) ที่ควรแก้พร้อมโค้ดและผ่าน git
+    + (skill.attached.length === 0 ? "" :
+        '<div class="tpl"><h3>ไฟล์ประกอบที่แนบไปด้วยทุกครั้ง</h3>'
+        + '<p class="muted" style="margin:2px 0 10px">ประกาศไว้ใน frontmatter ช่อง <b>attach</b>'
+        + " ของ SKILL.md · แก้ได้ในโค้ดเท่านั้น ไม่ใช่จากหน้านี้"
+        + " เพราะเป็นข้อเท็จจริงขององค์กรที่ควรผ่าน git</p>"
+        + skill.attached.map((f) =>
+            '<div class="agnote"><div class="grow"><b>' + esc(f.path) + "</b>"
+            + '<span class="muted"> ' + f.chars.toLocaleString("th-TH") + " ตัวอักษร</span>"
+            + '<div class="muted">' + esc(cut(f.text.replace(/\n+/g, " "), 200)) + "</div>"
+            + "</div></div>").join("")
+        + "</div>");
 
   const box = $("#skillBody");
   const count = () => {

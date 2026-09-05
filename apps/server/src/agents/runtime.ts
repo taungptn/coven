@@ -116,9 +116,15 @@ export async function buildSystemPrompt(
   agent: AgentDefinition,
   memory: readonly AgentNoteRow[],
 ): Promise<{ text: string; parts: PromptPart[] }> {
+  const skill = await loadSkill(agent.skill);
   const parts: PromptPart[] = [
     { label: "คำนำหน้าจากไฟล์นิยาม", text: agent.systemPrompt },
-    { label: `ไฟล์สกิล ${agent.skill}.md`, text: await loadSkill(agent.skill) },
+    // แยกทีละไฟล์ในโฟลเดอร์สกิล ให้เห็นว่ากฎมาจากไหน บริบทมาจากไหน
+    ...skill.files.map((file) => ({
+      label: `สกิล ${skill.name}/${file.path}`
+        + (file.path === "SKILL.md" && skill.edited ? " (แก้จากหน้าเว็บ)" : ""),
+      text: file.text.trim(),
+    })),
   ];
 
   const roster = agent.internalOnly ? "" : teamRoster(agent.id);

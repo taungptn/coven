@@ -61,7 +61,7 @@ async function main(): Promise<void> {
   try {
     const prompt = await composeSystemPrompt(agent.systemPrompt, agent.skill);
     expect(
-      `โหลดไฟล์สกิล ${agent.skill}.md ได้`,
+      `โหลดสกิล ${agent.skill}/ ได้`,
       prompt.length > 2000 &&
         prompt.includes("ห้ามใช้ markdown") &&
         prompt.includes("ผลงานเป็นของคนที่ชื่ออยู่บนใบ"),

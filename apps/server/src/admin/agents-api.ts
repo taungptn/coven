@@ -127,14 +127,25 @@ export async function registerAgentAdminApi(app: FastifyInstance): Promise<void>
         return reply.code(404).send({ error: "ไม่พบเอเจ้นท์นี้" });
       }
 
-      // หนึ่งเอเจ้นท์หนึ่งสกิล — หน้าจัดการจึงเห็นเฉพาะไฟล์ของตัวเอง
+      // หนึ่งเอเจ้นท์หนึ่งสกิล — หน้าจัดการจึงเห็นเฉพาะโฟลเดอร์ของตัวเอง
+      const loaded = await loadSkill(agent.skill).catch(() => undefined);
       const skill = {
         name: agent.skill,
-        body: await loadSkill(agent.skill).catch(() => ""),
+        description: loaded?.description ?? "",
+        body: loaded?.files[0]?.text ?? "",
+        // ไฟล์ประกอบ (context/*) อ่านอย่างเดียว — เป็นข้อเท็จจริงขององค์กรที่ควรผ่าน git
+        attached: (loaded?.files ?? []).slice(1).map((file) => ({
+          path: file.path,
+          text: file.text,
+          chars: file.text.length,
+        })),
         isDefault: getSkillOverride(agent.skill) === undefined,
       };
 
-      const warnings = checkAgentConfig(agent, skill.body);
+      const warnings = checkAgentConfig(
+        agent,
+        (loaded?.files ?? []).map((file) => file.text).join("\n"),
+      );
 
       const [versions, notes, recent, spend] = await Promise.all([
         listAgentVersions(agent.id),

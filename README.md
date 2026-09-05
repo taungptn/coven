@@ -350,7 +350,7 @@ pnpm --filter @coven/server richmenu --apply
 ```
 apps/server/src/
 ├── agents/       นิยาม agent + runtime ที่รัน tool loop
-├── skills/       ความเชี่ยวชาญเป็นไฟล์ markdown (แก้ได้โดยไม่แตะโค้ด)
+├── skills/       สกิลเป็นโฟลเดอร์ (SKILL.md + context/) ตามรูปแบบ Agent Skill
 ├── tools/        tool ทั้งหมด + registry ที่บังคับ allowlist
 ├── model/        Model Router + ตารางราคาสำหรับคำนวณ cost
 ├── db/           schema, migration, data access (กระดานงาน ความจำ โปรเจกต์ เส้นทาง)
@@ -373,7 +373,7 @@ apps/server/src/
 - **ข้อความที่ครูเห็นทาง LINE** → แก้ในฐานข้อมูล ค่าเริ่มต้นอยู่ที่ `db/templates.ts`
 - **หน้าที่ครูแก้ผลงานของตัวเอง** → `apps/server/src/teacher/page.ts` (ห้ามใช้ backtick เหมือนหน้า dashboard)
 - **ปุ่มบนเมนูลัดของ LINE** → `apps/server/src/line/rich-menu.ts` แล้วสั่ง `pnpm --filter @coven/server richmenu`
-- **กฎการอ่านเกียรติบัตร** → `apps/server/src/skills/moodsan.md` (หน้าที่กับวิธีอ่านอยู่ไฟล์เดียวกัน)
+- **กฎการอ่านเกียรติบัตร** → `apps/server/src/skills/moodsan/SKILL.md`
 - **ปรับหน้าที่และกฎของโฟ้ดโฟ้ด** → `apps/server/src/skills/fodfod-dispatcher.md`
 - **เปลี่ยนโมเดล/effort/สิทธิ์เครื่องมือ** → ค่าเริ่มต้นที่ `apps/server/src/agents/definitions/`
   หรือแก้ทับจากหน้า `/admin/agents` (ค่าที่แก้อยู่ในฐานข้อมูล "คืนค่าเดิม" = ลบแถวทิ้ง)

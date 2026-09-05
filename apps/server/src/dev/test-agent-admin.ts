@@ -183,19 +183,19 @@ async function main(): Promise<void> {
   );
 
   // ── สกิล: แก้จากหน้าเว็บ แล้วคืนค่าจากไฟล์ ────────────────────────
-  const fileBody = await loadSkill("fodfod-dispatcher");
+  const fileBody = (await loadSkill("fodfod-dispatcher")).files[0]?.text ?? "";
   await call("PATCH", "/api/admin/skills/fodfod-dispatcher", {
     body: "# ทดสอบแก้สกิลจากหน้าเว็บ",
   });
   expect(
     "แก้สกิลจากหน้าเว็บแล้วตัวโหลดใช้ฉบับใหม่",
-    (await loadSkill("fodfod-dispatcher")) === "# ทดสอบแก้สกิลจากหน้าเว็บ",
+    (await loadSkill("fodfod-dispatcher")).files[0]?.text === "# ทดสอบแก้สกิลจากหน้าเว็บ",
     "ใช้ฉบับที่แก้",
   );
   await call("DELETE", "/api/admin/skills/fodfod-dispatcher");
   expect(
     "คืนค่าจากไฟล์แล้วกลับไปใช้ไฟล์ในโค้ด",
-    (await loadSkill("fodfod-dispatcher")) === fileBody,
+    (await loadSkill("fodfod-dispatcher")).files[0]?.text === fileBody,
     "ตรงกับไฟล์",
   );
 
