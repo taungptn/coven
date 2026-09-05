@@ -27,4 +27,4 @@ COPY . .
 VOLUME ["/app/data"]
 
 EXPOSE 3001
-CMD ["pnpm", "--filter", "@ai-office/server", "start"]
+CMD ["pnpm", "--filter", "@coven/server", "start"]

@@ -254,7 +254,7 @@ docker compose -f docker-compose.prod.yml logs -f app
 ## ขั้นที่ 8 — นำเข้าข้อมูลบุคลากร
 
 ```bash
-docker compose -f docker-compose.prod.yml exec app pnpm --filter @ai-office/server exec tsx src/dev/import-staff.ts
+docker compose -f docker-compose.prod.yml exec app pnpm --filter @coven/server exec tsx src/dev/import-staff.ts
 ```
 
 ต้องได้: `เพิ่มใหม่ 49 คน · อัปเดต 0 คน · ผูกหัวหน้า 14 ตำแหน่ง`
