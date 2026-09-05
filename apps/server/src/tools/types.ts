@@ -13,6 +13,7 @@ export const TOOL_NAMES = [
   "list_task_files",
   "read_task_file",
   "save_output",
+  "save_docx",
   "delegate",
   "ask_agent",
   "write_board_note",
@@ -39,6 +40,10 @@ export const TOOL_INFO: Record<ToolName, ToolInfo> = {
   list_task_files: { label: "ดูรายชื่อไฟล์แนบของงาน", writes: false },
   read_task_file: { label: "อ่านเนื้อไฟล์แนบ", writes: false },
   save_output: { label: "บันทึกไฟล์ผลงานของงานนั้น", writes: true },
+  save_docx: {
+    label: "ออกไฟล์ Word ของหนังสือราชการ (จัดรูปแบบตามระเบียบให้แล้ว)",
+    writes: true,
+  },
   delegate: { label: "ส่งงานต่อให้ผู้เชี่ยวชาญ (ไม่รอผล)", writes: false },
   ask_agent: { label: "ถามผู้เชี่ยวชาญแล้วรอคำตอบ (เสียค่าโมเดลเพิ่มทันที)", writes: false },
   write_board_note: { label: "จดลงกระดานงาน (หายพร้อมงาน)", writes: false },

@@ -99,12 +99,20 @@ export async function storeOutputFile(
   filename: string,
   content: string,
 ): Promise<StoredFile> {
+  return storeOutputBinary(rootTaskId, filename, Buffer.from(content, "utf8"));
+}
+
+/** เหมือน storeOutputFile แต่รับไบต์ดิบ — ใช้กับไฟล์เอกสารที่ประกอบเป็นไบนารี (.docx) */
+export async function storeOutputBinary(
+  rootTaskId: string,
+  filename: string,
+  data: Buffer,
+): Promise<StoredFile> {
   const dir = workOutputDir(rootTaskId);
   await mkdir(dir, { recursive: true });
 
   const safeName = sanitizeFilename(filename);
   const storagePath = join(dir, safeName);
-  const data = Buffer.from(content, "utf8");
   await writeFile(storagePath, data);
 
   return {

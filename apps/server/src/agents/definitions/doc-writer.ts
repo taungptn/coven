@@ -17,6 +17,8 @@ export const docWriter: AgentDefinition = {
     "list_task_files",
     "read_task_file",
     "save_output",
+    // ออกไฟล์ Word ได้เอง — รูปแบบเป็นของโค้ด โมเดลส่งมาแค่เนื้อหา
+    "save_docx",
     "write_board_note",
     "remember",
   ],
