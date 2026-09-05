@@ -1,0 +1,471 @@
+import { config } from "../config.js";
+
+/**
+ * หน้าครู — HTML ก้อนเดียว ไม่มี build step เหมือนหน้า dashboard
+ *
+ * ห้ามใช้ backtick ในไฟล์นี้ (ทั้งก้อนอยู่ใน String.raw) — ต่อสตริงด้วย + แทน
+ *
+ * ตัวหน้าเว็บไม่รู้จัก LIFF มากไปกว่าการขอ ID token มาแลกคุกกี้ตอนเปิด
+ * ที่เหลือคุยกับ /api/me/* ด้วยคุกกี้ล้วน ๆ วันหน้าถ้าเปลี่ยนวิธียืนยันตัวตน
+ * (ลิงก์ลับ, LINE Login เต็มรูปแบบ) แก้แค่ boot() ตัวเดียว ที่เหลือไม่ต้องแตะ
+ */
+const HTML = String.raw`<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>ตรวจสอบแก้ไขรายงาน</title>
+<style>
+  /* ครีมพาสเทล — วงศ์เดียวกับหน้า dashboard แต่สว่างและอุ่นกว่า
+     หน้านี้เปิดบนมือถือกลางแดด พื้นหม่นอ่านยากกว่าพื้นสว่าง
+     การ์ดเป็นขาวสนิทบนพื้นครีม ให้รายการลอยขึ้นมาจากพื้นชัด ๆ */
+  :root {
+    --bg: #fff7ea; --paper: #ffffff; --line: #f2e4d0; --line-soft: #f8efe2;
+    --ink: #33261b; --soft: #7b6a57; --faint: #a9977f;
+    --brand: #c9600f; --brand-tint: #ffeeda; --accent: #f9871a;
+    --honor: #4e9e6a; --other: #5b6ea8; --danger: #c0442c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.6 -apple-system, "Noto Sans Thai", "Sarabun", sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  #app { max-width: 560px; margin: 0 auto; padding: 16px 16px 40px; }
+  input, select, button, textarea { font: inherit; color: inherit; }
+
+  .who { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .who .who-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  /* หน้าน้องมุดสังนำหน้าชื่อครู — บอกว่าใครเป็นคนพาหน้านี้มา โดยไม่ต้องมีชื่อระบบ */
+  .who img { width: 34px; height: 34px; border-radius: 50%; flex: none; background: var(--bg); border: 1.5px solid var(--accent); }
+  .who .name { font-size: 19px; font-weight: 650; }
+  .who select { border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; background: var(--paper); color: var(--brand); font-weight: 600; font-size: 13px; }
+
+  .totals { display: flex; gap: 18px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
+  .totals b { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .totals span { font-size: 11.5px; color: var(--faint); margin-left: 5px; }
+
+  .chips { display: flex; gap: 7px; flex-wrap: wrap; margin: 12px 0; }
+  .chip { font-size: 12px; padding: 4px 11px; border-radius: 20px; border: 1px solid var(--line); color: var(--soft); background: none; cursor: pointer; }
+  .chip.on { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 500; }
+
+  .rows { display: flex; flex-direction: column; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 2px 14px; }
+  .row { display: grid; grid-template-columns: 3px 1fr auto 9px; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line-soft); background: none; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; width: 100%; cursor: pointer; }
+  .row:first-child { border-top: 0; }
+  .stripe { width: 3px; height: 30px; border-radius: 2px; background: var(--brand); }
+  .stripe.honor { background: var(--honor); }
+  .stripe.other { background: var(--other); }
+  .row .body { min-width: 0; display: flex; flex-direction: column; }
+  .row .title { font-size: 14px; font-weight: 500; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .meta { font-size: 11.5px; color: var(--faint); line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .right { text-align: right; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; line-height: 1.45; white-space: nowrap; }
+  .row .right b { display: block; font-size: 12.5px; color: var(--soft); font-weight: 500; }
+  .row .chevron { color: var(--faint); font-size: 15px; }
+
+  .legend { display: flex; gap: 14px; font-size: 11.5px; color: var(--faint); margin-top: 12px; }
+  .legend i { display: inline-block; width: 3px; height: 11px; border-radius: 2px; background: var(--brand); margin-right: 6px; vertical-align: -1px; }
+  .legend i.honor { background: var(--honor); }
+  .legend i.other { background: var(--other); }
+
+  .back { background: none; border: 0; color: var(--brand); font-weight: 600; padding: 0 0 12px; cursor: pointer; }
+  .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; position: relative; }
+  .field label { font-size: 12.5px; color: var(--soft); font-weight: 500; }
+  .field .req { color: var(--danger); }
+  .field input, .field select { border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; background: var(--paper); font-size: 15px; width: 100%; }
+  .field input:disabled, .field select:disabled { background: var(--line-soft); color: var(--soft); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .hint { font-size: 11.5px; color: var(--faint); margin: -8px 0 14px; }
+  .byline { font-size: 12.5px; color: var(--soft); background: var(--line-soft); border-radius: 8px; padding: 8px 12px; margin-bottom: 14px; }
+  .byline b { color: var(--ink); }
+
+  .suggest { position: absolute; top: 100%; left: 0; right: 0; z-index: 5; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; margin-top: 4px; overflow: hidden; box-shadow: 0 12px 24px -18px rgba(0,0,0,.5); }
+  .suggest div { padding: 9px 13px; font-size: 13.5px; border-top: 1px solid var(--line-soft); cursor: pointer; }
+  .suggest div:first-child { border-top: 0; }
+
+  .evidence { display: flex; gap: 12px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .evidence .col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .evidence .fname { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .evidence a, .evidence label { font-size: 12.5px; color: var(--brand); font-weight: 600; cursor: pointer; text-decoration: none; }
+  .evidence input[type=file] { display: none; }
+
+  .actions { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; margin-top: 18px; }
+  .btn { border-radius: 10px; padding: 13px 10px; text-align: center; font-size: 15px; font-weight: 600; border: 1px solid var(--brand); background: var(--brand); color: #fff; cursor: pointer; }
+  .btn.ghost { background: none; color: var(--soft); border-color: var(--line); }
+  .btn.quiet { background: none; border-color: transparent; color: var(--danger); font-size: 14px; padding: 8px; width: 100%; margin-top: 6px; }
+  .btn:disabled { opacity: .55; }
+
+  .log { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
+  .log-item { display: grid; grid-template-columns: 9px 1fr; gap: 10px; font-size: 12.5px; }
+  .log-item i { width: 7px; height: 7px; border-radius: 50%; background: var(--brand-tint); border: 1.5px solid var(--brand); margin-top: 6px; }
+  .log-item .when { color: var(--faint); display: block; }
+  .log-item .what { color: var(--soft); }
+  .log-item .what b { color: var(--ink); }
+  .log-item .what s { color: var(--faint); }
+
+  .admin { display: flex; gap: 8px; align-items: center; background: var(--brand-tint); border: 1px solid #f7d9b4; border-radius: 10px; padding: 8px 10px; margin-bottom: 12px; font-size: 12.5px; color: #8f4a0c; }
+  .admin select { flex: 1; min-width: 0; border: 1px solid #f7d9b4; border-radius: 8px; padding: 6px 8px; background: #fff; font-size: 13px; }
+  .note { font-size: 12.5px; color: var(--faint); border-top: 1px solid var(--line-soft); padding-top: 12px; margin-top: 18px; }
+  .empty { text-align: center; color: var(--faint); padding: 32px 10px; font-size: 14px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; }
+  .empty img { width: 68px; height: 68px; display: block; margin: 0 auto 10px; }
+  .err { background: #fdece6; border: 1px solid #f3c9ba; color: var(--danger); border-radius: 10px; padding: 12px 14px; font-size: 14px; margin: 12px 0; }
+  .ok { background: #e9f7ee; border: 1px solid var(--honor); color: var(--honor); border-radius: 10px; padding: 10px 14px; font-size: 14px; margin: 12px 0; }
+</style>
+</head>
+<body>
+<div id="app"><div class="empty">กำลังเปิด…</div></div>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script>
+var LIFF_ID = "__LIFF_ID__";
+var DEV_LOGIN = __DEV_LOGIN__;
+
+var app = document.getElementById("app");
+var state = { me: null, year: null, filter: "all", data: null, viewing: null };
+
+var TH_MONTHS = ["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
+
+/** ชื่อสั้นของหมวด — มาจาก /api/me ไม่ได้ฝังชื่อไว้ในหน้า */
+function typeShort(id) {
+  var found = (state.me && state.me.types || []).filter(function (t) { return t.id === id; })[0];
+  return found ? found.short : id;
+}
+
+function esc(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+
+/* ค.ศ. YYYY-MM-DD -> "24 ก.ค. 69" — ครูอ่านวันที่เป็น พ.ศ. เสมอ */
+function thaiShort(iso) {
+  if (!iso) return "";
+  var p = iso.split("-");
+  return Number(p[2]) + " " + TH_MONTHS[Number(p[1]) - 1] + " " + String(Number(p[0]) + 543).slice(2);
+}
+/* ค.ศ. YYYY-MM-DD -> "24/07/2569" สำหรับช่องที่พิมพ์แก้ได้ */
+function thaiInput(iso) {
+  if (!iso) return "";
+  var p = iso.split("-");
+  return p[2] + "/" + p[1] + "/" + (Number(p[0]) + 543);
+}
+function thaiStamp(value) {
+  var d = new Date(value);
+  return d.getDate() + " " + TH_MONTHS[d.getMonth()] + " " + (d.getFullYear() + 543) + " " +
+    String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+
+async function api(path, options) {
+  var res = await fetch("/api/me" + path, Object.assign({ credentials: "same-origin" }, options || {}));
+  var body = await res.json().catch(function () { return {}; });
+  if (!res.ok) throw new Error(body.error || "ระบบขัดข้อง (" + res.status + ")");
+  return body;
+}
+
+function fatal(message) {
+  app.innerHTML = '<div class="err">' + esc(message) + "</div>";
+}
+
+/* ── หน้ารายการ ───────────────────────────────── */
+function asParam() {
+  return state.viewing && state.viewing !== state.me.staffId ? "&as=" + state.viewing : "";
+}
+
+async function showList() {
+  var data = await api("/records?year=" + state.year + asParam());
+  state.data = data;
+  var s = data.summary;
+
+  var yearOptions = data.years.map(function (y) {
+    return '<option value="' + y + '"' + (y === state.year ? " selected" : "") + ">ปีงบ " + y + "</option>";
+  }).join("");
+
+  /* chip กรองหมวด — วาดจากรายชื่อหมวดที่เซิร์ฟเวอร์ส่งมา ไม่ได้เขียนชื่อหมวดไว้ในหน้านี้
+     เพิ่มหมวดใหม่ที่ db/record-types.ts แล้ว chip กับคำอธิบายสีขึ้นเองทั้งคู่ */
+  var chips = [['<button class="chip' + (state.filter === "all" ? " on" : "") +
+    '" data-filter="all">ทั้งหมด ' + s.records + "</button>"]]
+    .concat(state.me.types.map(function (t) {
+      return '<button class="chip' + (state.filter === t.id ? " on" : "") +
+        '" data-filter="' + t.id + '">' + esc(t.short) + " " + (s.byType[t.id] || 0) + "</button>";
+    })).join("");
+
+  var shown = data.records.filter(function (r) {
+    return state.filter === "all" || r.recordType === state.filter;
+  });
+
+  var rows = shown.map(function (r) {
+    var right = r.hours ? r.hours + " ชม." : typeShort(r.recordType);
+    var meta = [r.organizer, r.isCertificate ? null : "รายงานด้วยภาพกิจกรรม", r.submittedByName ? r.submittedByName + " ส่งให้" : null]
+      .filter(Boolean).join(" · ");
+    return '<button class="row" data-id="' + r.id + '">' +
+      '<span class="stripe ' + esc(r.recordType) + '"></span>' +
+      '<span class="body"><span class="title">' + esc(r.title) + "</span>" +
+      '<span class="meta">' + esc(meta || "ไม่ได้ระบุหน่วยงาน") + "</span></span>" +
+      '<span class="right"><b>' + thaiShort(r.startDate) + "</b>" + esc(right) + "</span>" +
+      '<span class="chevron">›</span></button>';
+  }).join("");
+
+  var picker = "";
+  if (state.me.admin) {
+    picker = '<div class="admin"><span>ผู้ดูแล</span><select id="who">' +
+      '<option value="">ผลงานของฉัน</option>' +
+      state.me.staffList.filter(function (p) { return p.id !== state.me.staffId; }).map(function (p) {
+        return '<option value="' + p.id + '"' + (p.id === state.viewing ? " selected" : "") + ">" + esc(p.name) + "</option>";
+      }).join("") + "</select></div>";
+  }
+
+  app.innerHTML =
+    picker +
+    '<div class="who"><span class="who-left"><img src="/liff/moodsan.png" alt="">' +
+    '<span class="name">' + esc(data.ownerName || state.me.name) + "</span></span>" +
+    '<select id="year">' + yearOptions + "</select></div>" +
+    '<div class="totals"><span><b>' + s.records + '</b><span>รายการ</span></span>' +
+    "<span><b>" + s.hours + '</b><span>ชั่วโมง</span></span>' +
+    "<span><b>" + (s.byType.honor || 0) + '</b><span>รางวัล</span></span></div>' +
+    '<div class="chips">' + chips + "</div>" +
+    (shown.length ? '<div class="rows">' + rows + "</div>" :
+      '<div class="empty"><img src="/liff/moodsan.png" alt="">ยังไม่มีรายการในปีงบนี้<br>ส่งเกียรติบัตรเข้ามาทางแชทได้เลยครับ</div>') +
+    '<div class="legend">' + state.me.types.map(function (t) {
+      return '<span><i class="' + t.id + '"></i>' + esc(t.short) + "</span>";
+    }).join("") + "</div>" +
+    (data.editable ? "" : '<div class="note">ปีงบที่ผ่านไปแล้ว เปิดดูได้อย่างเดียว แก้ไขและลบไม่ได้</div>');
+
+  if (state.me.admin) {
+    document.getElementById("who").onchange = function (e) {
+      state.viewing = e.target.value ? Number(e.target.value) : null;
+      // ปีของครูอีกคนอาจไม่มีปีที่เลือกไว้ กลับไปตั้งต้นที่ปีปัจจุบันเสมอ
+      state.year = state.me.currentYear;
+      showList().catch(function (err) { fatal(err.message); });
+    };
+  }
+
+  document.getElementById("year").onchange = function (e) {
+    state.year = Number(e.target.value);
+    showList().catch(function (err) { fatal(err.message); });
+  };
+  Array.prototype.forEach.call(document.querySelectorAll(".chip"), function (b) {
+    b.onclick = function () { state.filter = b.dataset.filter; showList(); };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll(".row"), function (b) {
+    b.onclick = function () { showEdit(b.dataset.id); };
+  });
+  window.scrollTo(0, 0);
+}
+
+/* ── หน้าแก้ไข ────────────────────────────────── */
+async function showEdit(id) {
+  var data = await api("/records/" + id);
+  var r = data.record;
+  /* มาจากคำสั่งไปราชการ = รายละเอียดงานเป็นของคำสั่ง ครูเปลี่ยนได้เฉพาะภาพ */
+  /* ล็อกเฉพาะหมวดอื่นๆ ที่คำสั่งเป็นเจ้าของข้อมูล — หมวดอื่นผูกเลขคำสั่งไว้เพื่ออ้างอิงเท่านั้น */
+  var fromOrder = Boolean(r.travelOrderId) && r.recordType === "other";
+  var ro = (data.editable && !fromOrder) ? "" : " disabled";
+  var canEdit = data.editable && !fromOrder;
+
+  var kinds = state.me.kinds.map(function (k) {
+    return '<option value="' + k.id + '"' + (k.id === r.kindId ? " selected" : "") + ">" +
+      typeShort(k.recordType) + " · " + esc(k.name) + "</option>";
+  }).join("");
+
+  var viewingOther = state.viewing && state.viewing !== state.me.staffId;
+
+  app.innerHTML =
+    '<button class="back" id="back">‹ กลับไปที่รายการ</button>' +
+    (viewingOther ? '<div class="admin">กำลังแก้ผลงานของ <b>' + esc(state.data.ownerName) + "</b> ในฐานะผู้ดูแล · ประวัติจะบันทึกชื่อท่านเป็นคนแก้</div>" : "") +
+    (!fromOrder && r.orderRef ? '<div class="note" style="margin:0 0 12px;border:0;padding:0">อ้างอิงคำสั่งไปราชการที่ ' + esc(r.orderRef) + "</div>" : "") +
+    (fromOrder ? '<div class="admin">มาจาก<b>คำสั่งไปราชการที่ ' + esc(r.orderRef) + "</b> · เปลี่ยนได้เฉพาะภาพ ส่วนชื่อเรื่องและวันที่แก้ที่กลุ่มบริหารงานบุคคล</div>" : "") +
+    (r.submittedByName ? '<div class="byline">รายงานเข้ามาโดย <b>' + esc(r.submittedByName) + "</b> · " + thaiShort(r.createdAt.slice(0, 10)) + "</div>" : "") +
+    (data.editable ? "" : '<div class="note" style="margin-top:0;border:0;padding:0 0 12px">ปีงบ ' + r.fiscalYear + " ผ่านไปแล้ว เปิดดูได้อย่างเดียว</div>") +
+    '<div class="field"><label><span class="req">*</span> ประเภท</label><select id="f_kind"' + ro + ">" + kinds + "</select></div>" +
+    '<div class="field"><label><span class="req">*</span> เรื่อง</label><input id="f_title" value="' + esc(r.title) + '"' + ro + "></div>" +
+    '<div class="field"><label>หน่วยงานที่จัด</label><input id="f_org" value="' + esc(r.organizer || "") + '"' + ro + "></div>" +
+    '<div class="pair"><div class="field"><label><span class="req">*</span> วันที่เริ่ม</label><input id="f_start" value="' + thaiInput(r.startDate) + '" placeholder="วว/ดด/ปปปป"' + ro + "></div>" +
+    '<div class="field"><label>ถึงวันที่</label><input id="f_end" value="' + thaiInput(r.endDate) + '" placeholder="เว้นว่างได้"' + ro + "></div></div>" +
+    '<p class="hint">พิมพ์ได้ทั้ง พ.ศ. และ ค.ศ. เช่น 24/07/2569 หรือ 2026-07-24</p>' +
+    '<div class="pair"><div class="field"><label>สถานที่</label><input id="f_venue" value="' + esc(r.venue || "") + '"' + ro + "></div>" +
+    '<div class="field"><label>จำนวนชั่วโมง</label><input id="f_hours" inputmode="numeric" value="' + esc(r.hours == null ? "" : r.hours) + '"' + ro + "></div></div>" +
+    '<div class="field"><label>ภาพหลักฐาน</label><div class="evidence">' +
+    '<div class="col"><span class="fname">' + esc(r.imageFilename || "ยังไม่มีภาพ") + "</span>" +
+    "<span>" + (r.driveViewUrl ? '<a href="' + esc(r.driveViewUrl) + '" target="_blank" rel="noopener">ดูภาพ</a> · ' : "") +
+    (data.editable ? '<label for="f_image">เปลี่ยนภาพ</label>' : "") + "</span></div>" +
+    '<input type="file" id="f_image" accept="image/*"></div>' +
+    (data.editable ? '<p class="hint" style="margin-top:6px">เปลี่ยนแล้วภาพเดิมถูกทับ ทั้งในเครื่องและบน Drive</p>' : "") + "</div>" +
+    '<div id="msg"></div>' +
+    (canEdit ?
+      '<div class="actions"><button class="btn ghost" id="cancel">ยกเลิก</button>' +
+      '<button class="btn" id="save">บันทึก</button></div>' +
+      '<button class="btn quiet" id="del">ลบรายการนี้</button>' : "") +
+    '<div class="note">ประวัติการแก้ไข</div>' +
+    '<div class="log">' + renderLog(data.edits) + "</div>";
+
+  document.getElementById("back").onclick = function () { showList(); };
+
+  // ภาพเปลี่ยนได้เสมอที่ปีงบปัจจุบัน แม้รายการจะมาจากคำสั่งไปราชการ
+  if (data.editable) {
+    document.getElementById("f_image").onchange = function (e) {
+      if (e.target.files[0]) uploadImage(r.id, e.target.files[0], "main");
+    };
+    document.getElementById("f_image2").onchange = function (e) {
+      if (e.target.files[0]) uploadImage(r.id, e.target.files[0], "extra");
+    };
+  }
+
+  if (!canEdit) { window.scrollTo(0, 0); return; }
+
+  document.getElementById("cancel").onclick = function () { showList(); };
+  attachSuggest(document.getElementById("f_org"), "organizer");
+  attachSuggest(document.getElementById("f_venue"), "venue");
+  attachSuggest(document.getElementById("f_title"), "title");
+
+  document.getElementById("save").onclick = function () { save(r.id); };
+
+  document.getElementById("del").onclick = async function () {
+    if (!confirm("ลบรายการ \"" + r.title + "\" ทิ้งใช่ไหมครับ ลบแล้วกู้คืนเองไม่ได้")) return;
+    try {
+      await api("/records/" + r.id, { method: "DELETE" });
+      await showList();
+    } catch (err) { say(err.message, true); }
+  };
+
+  window.scrollTo(0, 0);
+}
+
+function renderLog(edits) {
+  if (!edits.length) return '<div class="note" style="border:0;padding:0">ยังไม่มีการแก้ไข</div>';
+  return edits.map(function (e) {
+    var what;
+    if (e.action === "delete") what = "ลบรายการ";
+    else if (e.action === "image") what = "เปลี่ยนภาพหลักฐาน <s>" + esc(e.oldValue || "ไม่มี") + "</s> → <b>" + esc(e.newValue) + "</b>";
+    else what = esc(e.field) + " <s>" + esc(e.oldValue || "ว่าง") + "</s> → <b>" + esc(e.newValue || "ว่าง") + "</b>";
+    return '<div class="log-item"><i></i><span><span class="when">' + thaiStamp(e.createdAt) + " · " + esc(e.byName) +
+      '</span><span class="what">' + what + "</span></span></div>";
+  }).join("");
+}
+
+function say(message, isError) {
+  document.getElementById("msg").innerHTML =
+    '<div class="' + (isError ? "err" : "ok") + '">' + esc(message) + "</div>";
+}
+
+async function save(id) {
+  var button = document.getElementById("save");
+  var label = button.textContent;
+  // ปิดปุ่มพร้อมเปลี่ยนข้อความ — ปิดเฉย ๆ ครูจะไม่รู้ว่าระบบกำลังทำงานอยู่หรือค้าง
+  button.disabled = true;
+  button.textContent = "กำลังบันทึก…";
+  try {
+    var result = await api("/records/" + id, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        kindId: Number(document.getElementById("f_kind").value),
+        title: document.getElementById("f_title").value.trim(),
+        organizer: document.getElementById("f_org").value.trim(),
+        venue: document.getElementById("f_venue").value.trim(),
+        startDate: document.getElementById("f_start").value.trim(),
+        endDate: document.getElementById("f_end").value.trim(),
+        hours: document.getElementById("f_hours").value.trim()
+      })
+    });
+    if (result.changed === 0) {
+      say("ไม่มีอะไรเปลี่ยนครับ", false);
+      button.disabled = false;
+      button.textContent = label;
+      return;
+    }
+    await showList();
+  } catch (err) {
+    say(err.message, true);
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+/** ช่องภาพหนึ่งช่อง — ใช้ทั้งภาพหลักและภาพเพิ่มเติม ต่างกันแค่ id กับป้าย */
+function imageField(label, inputId, filename, viewUrl, editable) {
+  return '<div class="field"><label>' + label + '</label><div class="evidence">' +
+    '<div class="thumb"></div>' +
+    '<div class="col"><span class="fname">' + esc(filename || "ยังไม่มีภาพ") + "</span>" +
+    "<span>" + (viewUrl ? '<a href="' + esc(viewUrl) + '" target="_blank" rel="noopener">ดูภาพ</a> · ' : "") +
+    (editable ? '<label for="' + inputId + '">เปลี่ยนภาพ</label>' : "") + "</span></div>" +
+    '<input type="file" id="' + inputId + '" accept="image/*"></div></div>';
+}
+
+async function uploadImage(id, file, slot) {
+  say("กำลังส่งภาพ…", false);
+  var form = new FormData();
+  form.append("file", file);
+  try {
+    await api("/records/" + id + "/image?slot=" + (slot || "main"), { method: "POST", body: form });
+    await showEdit(id);
+  } catch (err) { say(err.message, true); }
+}
+
+/* พิมพ์ตัวอักษรแรกก็ขึ้นให้เลือกแล้ว — ดึงจากของที่มีอยู่แล้วทั้งโรงเรียน */
+function attachSuggest(input, field) {
+  var timer, box;
+  function close() { if (box) { box.remove(); box = null; } }
+
+  input.addEventListener("input", function () {
+    clearTimeout(timer);
+    var q = input.value.trim();
+    if (q.length < 1) { close(); return; }
+    timer = setTimeout(async function () {
+      var list;
+      try { list = await api("/suggest?field=" + field + "&q=" + encodeURIComponent(q)); }
+      catch (err) { return; }
+      close();
+      if (!list.length) return;
+      box = document.createElement("div");
+      box.className = "suggest";
+      box.innerHTML = list.map(function (v) { return "<div>" + esc(v) + "</div>"; }).join("");
+      Array.prototype.forEach.call(box.children, function (item) {
+        item.onmousedown = function () { input.value = item.textContent; close(); };
+      });
+      input.parentNode.appendChild(box);
+    }, 250);
+  });
+
+  input.addEventListener("blur", function () { setTimeout(close, 150); });
+}
+
+/* ── เปิดหน้า ─────────────────────────────────── */
+async function boot() {
+  try {
+    /* ตั้ง TEACHER_DEV_STAFF_ID ไว้ = ตั้งใจเปิดบนเครื่องตัวเอง ใช้ทางนี้ก่อนเสมอ
+       ไม่งั้นพอ .env มี LIFF_ID แล้วหน้าจะพยายามเด้งไป LINE Login ทั้งที่เปิดจาก localhost */
+    if (DEV_LOGIN) {
+      await api("/session/dev", { method: "POST" });
+    } else if (LIFF_ID) {
+      await liff.init({ liffId: LIFF_ID });
+      if (!liff.isLoggedIn()) { liff.login(); return; }
+      var idToken = liff.getIDToken();
+      if (!idToken) throw new Error("ขอ ID token จาก LINE ไม่ได้ ลองปิดหน้านี้แล้วเปิดใหม่ครับ");
+      await api("/session", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ idToken: idToken })
+      });
+    } else {
+      throw new Error("ยังไม่ได้ตั้งค่า LIFF — เปิดหน้านี้ได้จากในแอป LINE เท่านั้น");
+    }
+
+    state.me = await api("");
+    state.year = state.me.currentYear;
+    await showList();
+  } catch (err) {
+    fatal(err.message);
+  }
+}
+
+boot();
+</script>
+</body>
+</html>`;
+
+/** ใส่ค่าที่หน้าเว็บต้องรู้ตอนเปิด — id ของ LIFF app และมีทางเข้าแบบ dev ไหม */
+export function teacherHtml(): string {
+  return HTML.replace("__LIFF_ID__", config.teacher.liffId ?? "").replace(
+    "__DEV_LOGIN__",
+    config.teacher.devStaffId === undefined ? "false" : "true",
+  );
+}

@@ -1,0 +1,150 @@
+import { extname } from "node:path";
+
+import { recordTypeInfo } from "../../db/record-types.js";
+import { config } from "../../config.js";
+import { sanitizeFilename } from "../../storage/files.js";
+import { normalizeForDrive } from "../../storage/images.js";
+import { getDriveClient, type UploadedFile } from "./client.js";
+
+/**
+ * โครงโฟลเดอร์บน Drive
+ *
+ *   เกียรติบัตรครู/
+ *     ปีงบประมาณ 2569/
+ *       การพัฒนาตนเองและวิชาชีพ/
+ *         016-พรศิริ พงศ์ถนอมศักดิ์/
+ *           20260407-พรศิริ-พงศ์ถนอมศักดิ์-อบรมAI-48Q6.jpeg
+ *       รางวัลและเชิดชูเกียรติ/
+ *         016-พรศิริ พงศ์ถนอมศักดิ์/
+ *
+ * ภาพกิจกรรมเก็บรวมกับเกียรติบัตร ไม่แยกโฟลเดอร์ — ครูไปอบรมจริงแต่งานไม่ออกใบให้
+ * ภาพนั้นคือหลักฐานเท่าที่มี ไม่ใช่หลักฐานชั้นสองที่ต้องแยกไปไว้อีกที่
+ *
+ * โฟลเดอร์ครูขึ้นต้นด้วยรหัสในทะเบียน เพื่อไม่ให้ครูที่ชื่อคล้ายกันปนกัน
+ * และเพื่อให้ยังหาเจอแม้ภายหลังมีการแก้ตัวสะกดชื่อ
+ */
+
+export function fiscalYearFolderName(fiscalYear: number): string {
+  return `ปีงบประมาณ ${fiscalYear}`;
+}
+
+
+/**
+ * โฟลเดอร์แยกตามหมวด — สามเรื่องนี้ส่งรายงานคนละชุด จึงไม่ปนโฟลเดอร์กัน
+ * ชื่อโฟลเดอร์มาจาก RECORD_TYPES ที่เดียว ไม่ได้เขียนไว้ตรงนี้ซ้ำ
+ */
+export function recordTypeFolderName(recordType: string): string {
+  return recordTypeInfo(recordType).folder;
+}
+
+export function staffFolderName(
+  staffId: number,
+  firstName: string,
+  lastName: string,
+): string {
+  return `${String(staffId).padStart(3, "0")}-${firstName} ${lastName}`;
+}
+
+/** ตัดชื่อเรื่องให้สั้นพอใส่ในชื่อไฟล์ โดยไม่ตัดกลางคำถ้าเลี่ยงได้ */
+function shortTitle(title: string, maxLength = 24): string {
+  const clean = title.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLength) return clean;
+  const cut = clean.slice(0, maxLength);
+  const lastSpace = cut.lastIndexOf(" ");
+  return (lastSpace > maxLength / 2 ? cut.slice(0, lastSpace) : cut).trim();
+}
+
+/**
+ * ชื่อไฟล์ที่อธิบายตัวเองได้
+ *
+ * ตั้งใจให้อ่านออกโดยไม่ต้องเปิดฐานข้อมูล และค้นเจอใน Drive ด้วยชื่อครูหรือรหัสร่าง
+ * — เป็นทางสำรองสุดท้ายเวลา drive_file_id หายไปด้วยเหตุใดก็ตาม
+ */
+export function buildImageFilename(args: {
+  startDate: string;
+  firstName: string;
+  lastName: string;
+  title: string;
+  code: string;
+  originalFilename: string | null;
+  /** นามสกุลตามไฟล์ที่จะอัปจริง ไม่ใช่ของต้นฉบับ — ย่อแล้วเป็น JPEG เสมอ */
+  mimeType?: string;
+}): string {
+  const date = args.startDate.replace(/-/g, "");
+  const extension = args.mimeType
+    ? (args.mimeType.includes("png") ? ".png" : ".jpg")
+    : extname(args.originalFilename ?? "").toLowerCase() || ".jpg";
+  const name = [
+    date,
+    args.firstName,
+    args.lastName,
+    shortTitle(args.title),
+    args.code,
+  ].join("-");
+  return sanitizeFilename(`${name}${extension}`);
+}
+
+export interface UploadRecordImageArgs {
+  fiscalYear: number;
+  /** development | honor — ใช้แยกโฟลเดอร์ */
+  recordType: string;
+  staffId: number;
+  firstName: string;
+  lastName: string;
+  startDate: string;
+  title: string;
+  code: string;
+  originalFilename: string | null;
+  mimeType: string;
+  data: Buffer;
+}
+
+/**
+ * อัปภาพเกียรติบัตรขึ้น Drive ตามโครงโฟลเดอร์
+ * คืน undefined เมื่อยังไม่ได้ตั้งค่า Drive — ผู้เรียกถือว่าไม่ใช่ความผิดพลาด
+ */
+export async function uploadRecordImage(
+  args: UploadRecordImageArgs,
+): Promise<(UploadedFile & { filename: string }) | undefined> {
+  const client = getDriveClient();
+  const rootId = config.googleDrive.folderId;
+  if (!client || !rootId) return undefined;
+
+  const yearFolder = await client.ensureFolder(
+    rootId,
+    fiscalYearFolderName(args.fiscalYear),
+  );
+  const typeFolder = await client.ensureFolder(
+    yearFolder,
+    recordTypeFolderName(args.recordType),
+  );
+  const staffFolder = await client.ensureFolder(
+    typeFolder,
+    staffFolderName(args.staffId, args.firstName, args.lastName),
+  );
+
+  /**
+   * ปรับขนาดให้เท่ากันทุกใบก่อนอัป — ทำที่นี่ที่เดียว จึงครอบทุกทางที่ไฟล์ขึ้น Drive
+   * (ทั้งทาง LINE และทางที่ผู้ดูแลอัปเองจากหน้าเว็บ)
+   *
+   * ย่อไม่สำเร็จก็ยังอัปต้นฉบับขึ้นไป — ภาพขนาดไม่ตรงมาตรฐานยังดีกว่าไม่มีภาพเลย
+   */
+  let data = args.data;
+  let mimeType = args.mimeType;
+  try {
+    const normalized = await normalizeForDrive(args.data);
+    data = normalized.data;
+    mimeType = normalized.mimeType;
+  } catch (error) {
+    console.error("[drive] ปรับขนาดภาพไม่สำเร็จ อัปต้นฉบับแทน:", error);
+  }
+
+  const filename = buildImageFilename({ ...args, mimeType });
+  const uploaded = await client.uploadFile({
+    folderId: staffFolder,
+    filename,
+    mimeType,
+    data,
+  });
+  return { ...uploaded, filename };
+}

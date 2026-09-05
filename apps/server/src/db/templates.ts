@@ -1,0 +1,204 @@
+import { eq } from "drizzle-orm";
+
+import { db } from "./client.js";
+import { messageTemplates } from "./schema.js";
+
+/**
+ * ข้อความที่ครูเห็นทาง LINE — แก้ได้จากหน้า dashboard โดยไม่ต้อง deploy
+ *
+ * ค่าเริ่มต้นอยู่ที่นี่ ส่วนตารางเก็บเฉพาะข้อความที่ถูกแก้แล้ว
+ * เพิ่มข้อความใหม่จึงทำได้โดยไม่ต้องเขียน migration และ "คืนค่าเดิม" คือลบแถวทิ้ง
+ *
+ * โหลดทั้งหมดครั้งเดียวแล้วแคชไว้ เพราะทุกข้อความที่ตอบครูต้องอ่านค่านี้
+ * แก้จากหน้าเว็บแล้วล้างแคชทันที ไม่ต้องรีสตาร์ต
+ */
+export const TEMPLATE_DEFAULTS = {
+  ask_name:
+    "สวัสดีครับ นี่คือระบบบันทึกเกียรติบัตรของโรงเรียน\n\n" +
+    "ใช้ครั้งแรกต้องผูกบัญชีก่อนครับ\n" +
+    "กรุณาพิมพ์ ชื่อ ของท่าน (ไม่ต้องใส่นามสกุล)\n\n" +
+    "ตัวอย่าง: วิชชญะ",
+  name_not_found:
+    "ไม่พบชื่อนี้ในทะเบียนบุคลากรครับ\n\n" +
+    "ลองพิมพ์ชื่อต้นอย่างเดียว ไม่ต้องใส่คำนำหน้าและนามสกุล\n" +
+    "ถ้ายังไม่ได้ รบกวนแจ้งกลุ่มบริหารงานบุคคลให้ตรวจทะเบียนให้ครับ",
+  name_ambiguous:
+    "พบชื่อใกล้เคียงหลายคนครับ\n\n{{รายชื่อ}}\n\n" +
+    "รบกวนพิมพ์ชื่อ-นามสกุลให้ครบถ้วนอีกครั้งครับ",
+  already_linked:
+    "ชื่อ {{ชื่อครู}} มีบัญชี LINE ผูกอยู่แล้วครับ\n\n" +
+    "ถ้าเป็นเครื่องใหม่ของท่านเอง รบกวนแจ้งผู้ดูแลระบบให้ปลดบัญชีเดิมก่อน",
+  link_success:
+    "ผูกบัญชีเรียบร้อยครับ {{ชื่อครู}}\n\nส่งรูปเกียรติบัตรเข้ามาได้เลยครับ",
+  welcome_back: "ยินดีต้อนรับกลับครับ {{ชื่อครู}}",
+  out_of_scope:
+    "ระบบนี้รับเฉพาะรูปเกียรติบัตรครับ\n\n" +
+    "ส่งรูปเข้ามาได้เลย ระบบจะอ่านและบันทึกให้อัตโนมัติ\n" +
+    "ถ้าข้อมูลผิดหรือต้องการแก้ไข รบกวนแจ้งกลุ่มบริหารงานบุคคลครับ",
+  unsupported_message: "ตอนนี้รับเฉพาะข้อความกับรูปภาพครับ",
+  image_too_large:
+    "รูปใหญ่เกินไปครับ ระบบรับได้ไม่เกิน 10MB\n\n" +
+    "รบกวนถ่ายใหม่หรือย่อขนาดแล้วส่งมาอีกครั้งครับ",
+  task_failed: "ขออภัยครับ ระบบขัดข้องชั่วคราว รบกวนส่งรูปใหม่อีกครั้งครับ",
+  record_saved:
+    "บันทึกรายการ : {{เรื่อง}}\n\n" +
+    "ชื่อบนเกียรติบัตร: {{ชื่อครู}}\n" +
+    "ประเภท: {{ประเภท}}\n" +
+    "หน่วยงานที่จัด: {{หน่วยงาน}}\n" +
+    "สถานที่: {{สถานที่}}\n" +
+    "วันที่: {{วันที่}}\n" +
+    "จำนวนชั่วโมง: {{ชั่วโมง}}",
+  record_duplicate:
+    "พบรายการนี้ซ้ำ ไม่ได้บันทึกเพิ่มครับ\n\n{{เรื่อง}}\n{{วันที่}}",
+  photo_not_certificate:
+    "ภาพนี้ไม่ใช่เกียรติบัตรครับ ระบบจึงยังไม่ได้บันทึกให้\n\n" +
+    "ถ้าเป็นภาพกิจกรรมที่ต้องการรายงาน รบกวนกรอกรายละเอียดเองที่เมนูด้านล่างครับ\n" +
+    "เพราะระบบอ่านชื่องาน หน่วยงาน และวันที่จากภาพกิจกรรมไม่ได้ ถ้าเดาแล้วผิดจะแก้ยากกว่า",
+  record_incomplete:
+    "อ่านข้อมูลได้ไม่ครบครับ ยังบันทึกไม่ได้\n\n" +
+    "ขาด: {{ที่ขาด}}\n\n" +
+    "รบกวนถ่ายใหม่ให้เห็นข้อความชัดกว่านี้แล้วส่งมาอีกครั้งครับ",
+
+  // ── ปุ่มบนเมนูลัดใต้แชท (ดู line/rich-menu.ts) ─────────────
+  // ทั้งสี่ปุ่มยังไม่มีระบบหลังบ้านของตัวเอง จึงตอบด้วยข้อความไปก่อน
+  // ผู้ดูแลแก้ข้อความเองได้ที่หน้า dashboard เมื่อมีลิงก์หรือฟอร์มจริงแล้ว
+  menu_activity_report:
+    "ส่งรูปกิจกรรมเข้ามาได้เลยครับ\n\n" +
+    "ภาพกิจกรรมไม่มีชื่องาน หน่วยงาน และวันที่เหมือนเกียรติบัตร ระบบจึงอ่านเองไม่ได้\n" +
+    "รบกวนพิมพ์รายละเอียดส่งตามมาด้วยครับ: ชื่อกิจกรรม / หน่วยงานที่จัด / วันที่\n\n" +
+    "กลุ่มบริหารงานบุคคลจะบันทึกให้ครับ",
+  menu_review_records:
+    "ตรวจสอบและแก้ไขรายงานได้ที่กลุ่มบริหารงานบุคคลครับ\n\n" +
+    "ถ้าพบข้อมูลผิด รบกวนแจ้งชื่อเรื่องและวันที่ของรายการนั้น แล้วจะแก้ไขให้ครับ",
+  menu_leave_check:
+    "ข้อมูลการลาอยู่ที่ระบบ MyOffice ของโรงเรียนครับ\n\n" +
+    "ระบบนี้ยังไม่ได้เชื่อมข้อมูลการลา รบกวนตรวจสอบที่ MyOffice " +
+    "หรือสอบถามกลุ่มบริหารงานบุคคลครับ",
+  menu_hr_forms:
+    "ขอรับแบบฟอร์มงานบุคคลได้ที่กลุ่มบริหารงานบุคคลครับ\n\n" +
+    "ถ้าต้องการให้ระบบส่งลิงก์ฟอร์มให้อัตโนมัติ แจ้งผู้ดูแลระบบเพื่อตั้งค่าข้อความนี้ได้ครับ",
+} as const;
+
+export type TemplateKey = keyof typeof TEMPLATE_DEFAULTS;
+
+/** คำอธิบายว่าข้อความแต่ละอันโผล่ตอนไหน — แสดงในหน้า dashboard */
+export const TEMPLATE_LABELS: Record<TemplateKey, string> = {
+  ask_name: "ชวนให้ครูพิมพ์ชื่อเพื่อผูกบัญชี (ตอนแอดเพื่อน / ยังไม่ผูก)",
+  name_not_found: "พิมพ์ชื่อมาแล้วไม่พบในทะเบียนบุคลากร",
+  name_ambiguous: "พบชื่อใกล้เคียงหลายคน ต้องให้พิมพ์ให้ชัดขึ้น",
+  already_linked: "ชื่อนี้มีคนผูกบัญชีไปแล้ว",
+  link_success: "ผูกบัญชีสำเร็จ",
+  welcome_back: "ครูที่ผูกบัญชีแล้วแอดเพื่อนกลับเข้ามาใหม่",
+  out_of_scope: "ครูพิมพ์ข้อความอื่นที่ไม่ใช่การส่งรูป",
+  unsupported_message: "ครูส่งสติกเกอร์ วิดีโอ หรือไฟล์",
+  image_too_large: "ครูส่งรูปที่ใหญ่เกินขนาดที่ระบบรับได้",
+  task_failed: "ระบบขัดข้องระหว่างอ่านเกียรติบัตร",
+  record_saved: "อ่านเกียรติบัตรเสร็จและบันทึกแล้ว (บรรทัดที่ไม่มีข้อมูลจะถูกตัดออกอัตโนมัติ)",
+  record_duplicate: "ส่งเกียรติบัตรที่มีอยู่แล้วเข้ามาซ้ำ",
+  photo_not_certificate: "ครูส่งภาพกิจกรรมแทนเกียรติบัตร ระบบไม่บันทึกให้ ต้องกรอกเอง",
+  record_incomplete: "อ่านเกียรติบัตรได้ไม่ครบ จึงไม่บันทึก",
+  menu_activity_report: "กดปุ่ม \"รายงานโดยใช้รูปกิจกรรม\" บนเมนูลัด",
+  menu_review_records: "กดปุ่ม \"ตรวจสอบแก้ไขรายงาน\" บนเมนูลัด",
+  menu_leave_check: "กดปุ่ม \"ตรวจสอบการลา\" บนเมนูลัด",
+  menu_hr_forms: "กดปุ่ม \"ฟอร์มงานบุคคล\" บนเมนูลัด",
+};
+
+let cache: Map<string, string> | undefined;
+
+async function load(): Promise<Map<string, string>> {
+  if (cache) return cache;
+  const rows = await db
+    .select({ key: messageTemplates.key, body: messageTemplates.body })
+    .from(messageTemplates);
+  cache = new Map(rows.map((row) => [row.key, row.body]));
+  return cache;
+}
+
+export function clearTemplateCache(): void {
+  cache = undefined;
+}
+
+/**
+ * ดึงข้อความพร้อมแทนค่าในวงเล็บปีกกา
+ *
+ * ล้มเหลวแล้วคืนค่าเริ่มต้นเสมอ — ฐานข้อมูลมีปัญหาไม่ควรทำให้ครูไม่ได้รับคำตอบ
+ */
+export async function getTemplate(
+  key: TemplateKey,
+  vars: Record<string, string> = {},
+): Promise<string> {
+  let body: string = TEMPLATE_DEFAULTS[key];
+  try {
+    body = (await load()).get(key) ?? TEMPLATE_DEFAULTS[key];
+  } catch (error) {
+    console.error("[templates] อ่านข้อความจากฐานข้อมูลไม่ได้ ใช้ค่าเริ่มต้น:", error);
+  }
+  /**
+   * แทนค่าแล้วตัดบรรทัดที่ไม่มีข้อมูลทิ้ง
+   *
+   * ใบเกียรติบัตรหลายใบไม่ระบุสถานที่หรือจำนวนชั่วโมง ถ้าปล่อยไว้ครูจะเห็น
+   * "สถานที่:" ลอย ๆ ทุกใบจนรกสายตา — บรรทัดไหนมีตัวแปรที่ค่าว่าง ให้หายไปทั้งบรรทัด
+   */
+  const emptyVars = new Set(
+    Object.entries(vars)
+      .filter(([, value]) => value.trim().length === 0)
+      .map(([name]) => name),
+  );
+
+  const kept = body.split("\n").filter((line) => {
+    for (const name of emptyVars) {
+      if (line.includes(`{{${name}}}`)) return false;
+    }
+    return true;
+  });
+
+  body = kept.join("\n");
+  for (const [name, value] of Object.entries(vars)) {
+    body = body.replaceAll(`{{${name}}}`, value);
+  }
+  return body.replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export interface TemplateRow {
+  key: TemplateKey;
+  label: string;
+  body: string;
+  isDefault: boolean;
+  defaultBody: string;
+}
+
+export async function listTemplates(): Promise<TemplateRow[]> {
+  const overrides = await load();
+  return (Object.keys(TEMPLATE_DEFAULTS) as TemplateKey[]).map((key) => ({
+    key,
+    label: TEMPLATE_LABELS[key],
+    body: overrides.get(key) ?? TEMPLATE_DEFAULTS[key],
+    isDefault: !overrides.has(key),
+    defaultBody: TEMPLATE_DEFAULTS[key],
+  }));
+}
+
+export function isTemplateKey(key: string): key is TemplateKey {
+  return key in TEMPLATE_DEFAULTS;
+}
+
+export async function setTemplate(
+  key: TemplateKey,
+  body: string,
+  updatedBy: string,
+): Promise<void> {
+  await db
+    .insert(messageTemplates)
+    .values({ key, body, updatedBy })
+    .onConflictDoUpdate({
+      target: messageTemplates.key,
+      set: { body, updatedBy, updatedAt: new Date() },
+    });
+  clearTemplateCache();
+}
+
+/** คืนค่าเริ่มต้น = ลบแถวที่แก้ไว้ทิ้ง */
+export async function resetTemplate(key: TemplateKey): Promise<void> {
+  await db.delete(messageTemplates).where(eq(messageTemplates.key, key));
+  clearTemplateCache();
+}

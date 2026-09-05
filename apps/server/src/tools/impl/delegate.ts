@@ -1,0 +1,98 @@
+import type { TaskSource } from "@ai-office/shared";
+import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { z } from "zod";
+
+import { listAgents } from "../../agents/registry.js";
+import { addTaskEvent, copyTaskFiles, createTask } from "../../db/repo.js";
+import { addBoardNote } from "../../db/work.js";
+import { enqueueTask } from "../../queue/index.js";
+import type { ToolContext } from "../types.js";
+
+/**
+ * ส่งงานต่อให้ agent ผู้เชี่ยวชาญ
+ *
+ * สร้าง task ลูกที่ผูกกับช่องทางเดิม (เช่น thread เดียวกันใน Discord)
+ * ผลลัพธ์ของ agent ปลายทางจึงเด้งกลับไปที่เดิมเองโดยอัตโนมัติ
+ * ตัวที่ส่งงานไม่ต้องรอผล — งานวิ่งผ่านคิวตามปกติ
+ */
+export function makeDelegate(ctx: ToolContext) {
+  // ไม่ให้ส่งงานกลับหาตัวเอง เพราะจะวนไม่จบ
+  // และตัด agent ที่ผูกกับช่องทางเฉพาะออก — งานจากที่อื่นไม่มี context ที่มันต้องใช้
+  const targets = listAgents().filter(
+    (agent) => agent.id !== ctx.task.agentId && !agent.internalOnly,
+  );
+  const targetList = targets
+    .map((agent) => `- ${agent.id} (${agent.name}): ${agent.description}`)
+    .join("\n");
+
+  return betaZodTool({
+    name: "delegate",
+    description:
+      "ส่งงานต่อให้ agent ผู้เชี่ยวชาญเมื่อเป็นงานที่ต้องลงมือทำจริง " +
+      "ผลลัพธ์จะถูกส่งกลับไปให้ผู้ใช้ที่ช่องทางเดิมโดยอัตโนมัติ ไม่ต้องรอผลเอง\n\n" +
+      `agent ที่ส่งต่อได้:\n${targetList}`,
+    inputSchema: z.object({
+      agentId: z
+        .string()
+        .describe(`id ของ agent ปลายทาง เลือกจาก: ${targets.map((a) => a.id).join(", ")}`),
+      brief: z
+        .string()
+        .describe(
+          "โจทย์ที่เรียบเรียงให้ agent ปลายทางเข้าใจได้ด้วยตัวเอง " +
+            "ใส่รายละเอียดที่ผู้ใช้บอกมาให้ครบ อย่าย่อจนขาดใจความ",
+        ),
+      stage: z
+        .string()
+        .optional()
+        .describe(
+          "ชื่อขั้นของงานนี้สั้น ๆ เช่น \"ร่างหนังสือ\" — ใช้แสดงว่างานเดินถึงไหนแล้ว " +
+            "ไม่ใส่ก็ได้ ระบบจะตั้งให้เอง",
+        ),
+    }),
+    run: async (input) => {
+      const target = targets.find((agent) => agent.id === input.agentId);
+      if (!target) {
+        return `ไม่มี agent ชื่อ "${input.agentId}" — เลือกจาก: ${targets.map((a) => a.id).join(", ")}`;
+      }
+
+      const child = await createTask({
+        source: ctx.task.source as TaskSource,
+        sourceRef: ctx.task.sourceRef,
+        parentTaskId: ctx.task.id,
+        agentId: target.id,
+        input: input.brief,
+        stage: input.stage ?? `งานของ${target.name}`,
+      });
+
+      // ไฟล์ที่ผู้ใช้แนบมาต้องตามไปกับงานด้วย ไม่งั้นผู้เชี่ยวชาญทำงานไม่ได้
+      const copied = await copyTaskFiles(ctx.task.id, child.id);
+
+      /**
+       * บรีฟขึ้นกระดานด้วย ไม่ใช่แค่เป็น input ของงานลูก
+       *
+       * ขั้นที่สามของสายพานจะได้รู้ว่าขั้นที่สองถูกสั่งมาว่าอย่างไร
+       * โดยไม่ต้องให้ใครเล่าต่อกันเป็นทอด ๆ ซึ่งเพี้ยนได้ทุกทอด
+       */
+      await addBoardNote({
+        rootTaskId: ctx.task.rootTaskId ?? ctx.task.id,
+        taskId: ctx.task.id,
+        agentId: ctx.task.agentId,
+        kind: "brief",
+        title: `สั่งงาน ${target.name}`,
+        body: input.brief,
+      }).catch(() => undefined);
+
+      await addTaskEvent(child.id, "queued", `รับงานต่อจาก ${ctx.task.agentId}`);
+      await enqueueTask(child.id);
+
+      ctx.onToolCall("delegate", `ส่งงานให้ ${target.name}`);
+
+      const fileNote = copied > 0 ? ` พร้อมไฟล์แนบ ${copied} ไฟล์` : "";
+      return (
+        `ส่งงานให้ ${target.name} แล้ว${fileNote} (งาน ${child.id.slice(0, 8)}) ` +
+        `ผู้ใช้จะได้รับผลลัพธ์ที่ช่องทางเดิมเมื่อทำเสร็จ ` +
+        `ตอบผู้ใช้สั้น ๆ ว่ากำลังดำเนินการให้ ไม่ต้องทำงานนั้นเอง`
+      );
+    },
+  });
+}

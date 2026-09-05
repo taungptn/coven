@@ -1,0 +1,189 @@
+/**
+ * เมนูลัดด้านล่างแชท LINE (rich menu)
+ *
+ * ไฟล์นี้คือแหล่งความจริงแหล่งเดียวของเมนู — ทั้งภาพที่ครูเห็นและพิกัดที่กดได้
+ * ถูกสร้างจาก LAYOUT ชุดเดียวกัน (ดู rich-menu-image.ts) ถ้าแยกกันเขียนสองที่
+ * วันหนึ่งจะมีคนขยับปุ่มในภาพแล้วลืมขยับพิกัด ครูจะกด "ตรวจสอบการลา"
+ * แล้วได้หน้าส่งเกียรติบัตรแทน โดยไม่มีอะไรฟ้องว่าผิด
+ *
+ * อ้างอิง: https://developers.line.biz/en/reference/messaging-api/#rich-menu-object
+ */
+
+import { config } from "../config.js";
+
+/** ขนาดที่ LINE รับ: 2500×1686 (สองแถว) หรือ 2500×843 (แถวเดียว) */
+export const RICH_MENU_WIDTH = 2500;
+export const RICH_MENU_HEIGHT = 1686;
+
+/** แถวบนสูงเท่าแถวล่างพอดี */
+const ROW_HEIGHT = RICH_MENU_HEIGHT / 2;
+
+/**
+ * ชื่อเมนูที่ใช้ทั้งฝั่ง LINE และตอนล้างของเก่า
+ *
+ * สคริปต์ติดตั้งลบเมนูที่ชื่อนี้ทิ้งก่อนสร้างใหม่เสมอ — LINE เก็บเมนูเก่าไว้ให้ทั้งหมด
+ * ถ้าไม่ลบ ติดตั้งสิบครั้งก็มีขยะสิบอัน (โควตาสูงสุด 1,000 อัน/บัญชี)
+ */
+export const RICH_MENU_NAME = "hrapp-main";
+
+/** ข้อความบนแถบที่ครูกดเพื่อเปิดเมนู */
+export const RICH_MENU_CHAT_BAR_TEXT = "เมนู";
+
+/** ปุ่มที่ตอบด้วย postback — id ตัวนี้คือค่าที่วิ่งกลับมาใน event */
+export type MenuActionId =
+  | "activity_report"
+  | "review_records"
+  | "leave_check"
+  | "hr_forms";
+
+/** postback ของเมนูส่งมาในรูป "menu=<id>" */
+export const POSTBACK_PREFIX = "menu=";
+
+export function parseMenuPostback(data: string): MenuActionId | undefined {
+  if (!data.startsWith(POSTBACK_PREFIX)) return undefined;
+  const id = data.slice(POSTBACK_PREFIX.length);
+  return MENU_ACTION_IDS.has(id) ? (id as MenuActionId) : undefined;
+}
+
+const MENU_ACTION_IDS = new Set<string>([
+  "activity_report",
+  "review_records",
+  "leave_check",
+  "hr_forms",
+]);
+
+export type LineRichMenuAction =
+  | { type: "postback"; label: string; data: string; displayText?: string }
+  | { type: "cameraRoll"; label: string }
+  | { type: "camera"; label: string }
+  | { type: "uri"; label: string; uri: string };
+
+export interface RichMenuBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface RichMenuArea {
+  bounds: RichMenuBounds;
+  action: LineRichMenuAction;
+}
+
+/** สิ่งที่วาดในช่องหนึ่งช่อง — ใช้ทั้งวาดภาพและสร้างพิกัด */
+export interface MenuTile {
+  bounds: RichMenuBounds;
+  label: string;
+  /** บรรทัดเล็กใต้ป้าย เว้นได้ */
+  hint?: string;
+  icon: "certificate" | "camera" | "clipboard" | "calendar" | "form";
+  /** primary = ช่องเด่นสีเข้ม (ช่องบนซ้าย ที่มีโลโก้อยู่ด้วย) */
+  tone: "primary" | "accent" | "plain";
+  /** วางโลโก้โรงเรียนไว้ในช่องนี้ */
+  withLogo?: boolean;
+  action: LineRichMenuAction;
+}
+
+/**
+ * ผัง 2 ปุ่มบน / 3 ปุ่มล่าง ตามที่เจ้าของระบบสั่ง
+ * มุมบนซ้ายเป็นบริเวณโลโก้ ซ้อนอยู่ในช่อง "ส่งเกียรติบัตร" ซึ่งเป็นงานหลักของระบบ
+ */
+export const MENU_TILES: readonly MenuTile[] = [
+  {
+    bounds: { x: 0, y: 0, width: 1250, height: ROW_HEIGHT },
+    label: "ส่งเกียรติบัตร",
+    hint: "เลือกรูปจากคลังภาพ ระบบอ่านและบันทึกให้",
+    icon: "certificate",
+    tone: "primary",
+    withLogo: true,
+    // เปิดคลังภาพให้เลย ไม่ต้องวิ่งผ่านเซิร์ฟเวอร์ — ครูกดครั้งเดียวถึงรูปที่จะส่ง
+    action: { type: "cameraRoll", label: "ส่งเกียรติบัตร" },
+  },
+  {
+    bounds: { x: 1250, y: 0, width: 1250, height: ROW_HEIGHT },
+    label: "รายงานโดยใช้\nรูปกิจกรรม",
+    hint: "ภาพกิจกรรมที่ไม่ใช่เกียรติบัตร",
+    icon: "camera",
+    tone: "accent",
+    action: {
+      type: "postback",
+      label: "รายงานโดยใช้รูปกิจกรรม",
+      data: `${POSTBACK_PREFIX}activity_report`,
+    },
+  },
+  {
+    bounds: { x: 0, y: ROW_HEIGHT, width: 833, height: ROW_HEIGHT },
+    label: "ตรวจสอบแก้ไข\nรายงาน",
+    icon: "clipboard",
+    tone: "plain",
+    action: {
+      type: "postback",
+      label: "ตรวจสอบแก้ไขรายงาน",
+      data: `${POSTBACK_PREFIX}review_records`,
+    },
+  },
+  {
+    bounds: { x: 833, y: ROW_HEIGHT, width: 834, height: ROW_HEIGHT },
+    label: "ตรวจสอบการลา",
+    icon: "calendar",
+    tone: "plain",
+    action: {
+      type: "postback",
+      label: "ตรวจสอบการลา",
+      data: `${POSTBACK_PREFIX}leave_check`,
+    },
+  },
+  {
+    bounds: { x: 1667, y: ROW_HEIGHT, width: 833, height: ROW_HEIGHT },
+    label: "ฟอร์มงานบุคคล",
+    icon: "form",
+    tone: "plain",
+    action: {
+      type: "postback",
+      label: "ฟอร์มงานบุคคล",
+      data: `${POSTBACK_PREFIX}hr_forms`,
+    },
+  },
+];
+
+/**
+ * ปุ่ม "ตรวจสอบแก้ไขรายงาน" ชี้ไปหน้า LIFF เมื่อตั้ง LIFF_ID แล้ว
+ *
+ * ยังไม่ได้ตั้ง = คงเป็น postback ที่ตอบด้วยข้อความไปก่อน ไม่ใช่ปุ่มตายที่กดแล้วเงียบ
+ * ภาพเมนูไม่ต้องเปลี่ยนตาม เพราะปุ่มเดิมเขียนว่าอะไรก็ยังทำสิ่งนั้น
+ */
+function actionFor(tile: MenuTile): LineRichMenuAction {
+  if (tile.action.type !== "postback") return tile.action;
+  if (tile.action.data !== `${POSTBACK_PREFIX}review_records`) return tile.action;
+
+  const { liffId } = config.teacher;
+  if (!liffId) return tile.action;
+  return {
+    type: "uri",
+    label: tile.action.label,
+    uri: `https://liff.line.me/${liffId}`,
+  };
+}
+
+export interface RichMenuDefinition {
+  size: { width: number; height: number };
+  selected: boolean;
+  name: string;
+  chatBarText: string;
+  areas: RichMenuArea[];
+}
+
+/** โครงเมนูที่ส่งให้ LINE — พิกัดมาจาก MENU_TILES ชุดเดียวกับที่ใช้วาดภาพ */
+export function buildRichMenuDefinition(): RichMenuDefinition {
+  return {
+    size: { width: RICH_MENU_WIDTH, height: RICH_MENU_HEIGHT },
+    // true = เปิดเมนูค้างไว้ตั้งแต่ครูเข้าห้องแชท ไม่ต้องกดแถบเอง
+    selected: true,
+    name: RICH_MENU_NAME,
+    chatBarText: RICH_MENU_CHAT_BAR_TEXT,
+    areas: MENU_TILES.map((tile) => ({
+      bounds: tile.bounds,
+      action: actionFor(tile),
+    })),
+  };
+}

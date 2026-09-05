@@ -1,0 +1,434 @@
+/**
+ * ตรวจรากฐานของทีมเอเจ้นท์ โดยไม่เรียกโมเดล ไม่เสียเงิน
+ *
+ * สี่อย่างที่ผิดแล้วรู้ตัวช้ามาก เพราะไม่มี error ให้เห็น มีแต่ผลลัพธ์ที่แปลกไป:
+ *   งานลูกไม่ถูกนับเข้ากลุ่มเดียวกับแม่ (เพดานค่าใช้จ่ายจึงไม่มีผล)
+ *   กระดานงานของงานชิ้นอื่นรั่วเข้ามา
+ *   ประวัติบทสนทนาของเอเจ้นท์ตัวอื่นถูก replay ในนามของตัวเอง
+ *   ตารางเส้นทางชี้ไปหา agent ที่ไม่มีอยู่จริง
+ *
+ * สร้างข้อมูลทดสอบแล้วลบทิ้งเสมอ (ลบตัวแม่ ลูกกับกระดานหายตาม cascade)
+ *
+ *   pnpm --filter @ai-office/server exec tsx src/dev/test-agent-system.ts
+ */
+import { rm } from "node:fs/promises";
+
+import { eq } from "drizzle-orm";
+
+import { requireAgent } from "../agents/registry.js";
+import { currentPeriod, summarizeByStaff } from "../db/admin.js";
+import { closeDb, db } from "../db/client.js";
+import {
+  addNote,
+  approveNote,
+  attachableNotes,
+  deleteNote,
+  listNotes,
+  renderNotes,
+} from "../db/memory.js";
+import {
+  createTask,
+  deleteTask,
+  getConversationHistory,
+  markTaskDone,
+} from "../db/repo.js";
+import {
+  listRoutes,
+  resetRoute,
+  resolveAgentForChannel,
+  setRoute,
+} from "../db/routes.js";
+import {
+  addBoardNote,
+  getGroupBudget,
+  getWorkGroup,
+  listBoardNotes,
+  renderBoard,
+  setGroupBudget,
+} from "../db/work.js";
+import {
+  addProjectNote,
+  closeProject,
+  ensureProject,
+  getProject,
+  listProjectNotes,
+  renderProjectNotes,
+  setProjectSwitch,
+} from "../db/projects.js";
+import {
+  listOutputFiles,
+  outputDirOf,
+  storeOutputFile,
+  taskStorageDir,
+} from "../storage/files.js";
+import { projects } from "../db/schema.js";
+import { buildToolsForAgent } from "../tools/registry.js";
+
+const results: Array<{ name: string; ok: boolean; detail: string }> = [];
+const expect = (name: string, ok: boolean, detail: string): void => {
+  results.push({ name, ok, detail });
+};
+
+const THREAD = `test-thread-${Date.now()}`;
+const ROOM = `test-room-${Date.now()}`;
+
+async function main(): Promise<void> {
+  // ── กลุ่มงาน ────────────────────────────────────────────────────
+  const parent = await createTask({
+    source: "cli",
+    sourceRef: THREAD,
+    agentId: "fodfod",
+    input: "ทดสอบงานแม่",
+  });
+  expect(
+    "งานแม่ชี้หาตัวเองเป็นต้นกลุ่ม",
+    parent.rootTaskId === parent.id,
+    `root=${parent.rootTaskId?.slice(0, 8)} id=${parent.id.slice(0, 8)}`,
+  );
+  expect("งานแม่เป็นขั้นที่ ๑", parent.stageNo === 1, `stageNo=${parent.stageNo}`);
+
+  const child = await createTask({
+    source: "cli",
+    sourceRef: THREAD,
+    parentTaskId: parent.id,
+    agentId: "doc-writer",
+    input: "ทดสอบงานลูก",
+    stage: "ร่างหนังสือ",
+  });
+  expect(
+    "งานลูกอยู่กลุ่มเดียวกับแม่",
+    child.rootTaskId === parent.id,
+    `root=${child.rootTaskId?.slice(0, 8)}`,
+  );
+  expect("งานลูกเป็นขั้นที่ ๒", child.stageNo === 2, `stageNo=${child.stageNo}`);
+
+  const grandchild = await createTask({
+    source: "cli",
+    sourceRef: THREAD,
+    parentTaskId: child.id,
+    agentId: "fodfod",
+    input: "ทดสอบหลาน",
+    stage: "ปรึกษา",
+  });
+  expect(
+    "หลานยังนับเข้ากลุ่มเดียวกัน ไม่ตั้งกลุ่มใหม่",
+    grandchild.rootTaskId === parent.id,
+    `root=${grandchild.rootTaskId?.slice(0, 8)}`,
+  );
+
+  const stages = await getWorkGroup(parent.id);
+  expect(
+    "เห็นทุกขั้นของงานชิ้นนี้ เรียงตามลำดับ",
+    stages.length === 3 && stages[0]?.taskId === parent.id,
+    stages.map((s) => `${s.stageNo}:${s.stage ?? "-"}`).join(" → "),
+  );
+
+  // ── เพดานค่าใช้จ่าย ─────────────────────────────────────────────
+  await setGroupBudget(parent.id, 0.25);
+  expect(
+    "ตั้งเพดานเฉพาะงานชิ้นนี้ได้",
+    (await getGroupBudget(parent.id)) === 0.25,
+    `$${await getGroupBudget(parent.id)}`,
+  );
+  await setGroupBudget(parent.id, null);
+  expect(
+    "ล้างเพดานแล้วกลับไปใช้ค่ากลาง",
+    (await getGroupBudget(parent.id)) === null,
+    "null = ใช้ AGENT_JOB_BUDGET_USD",
+  );
+
+  // ── กระดานงาน ──────────────────────────────────────────────────
+  await addBoardNote({
+    rootTaskId: parent.id,
+    taskId: parent.id,
+    agentId: "fodfod",
+    kind: "brief",
+    title: "สั่งงานกุ้บกิ้บ",
+    body: "ร่างหนังสือเชิญประชุม",
+  });
+
+  const other = await createTask({
+    source: "cli",
+    agentId: "fodfod",
+    input: "งานชิ้นอื่นที่ไม่เกี่ยวกัน",
+  });
+  await addBoardNote({
+    rootTaskId: other.id,
+    taskId: other.id,
+    agentId: "fodfod",
+    kind: "note",
+    title: "ของงานอื่น",
+    body: "ต้องไม่โผล่ในกระดานของงานแรก",
+  });
+
+  const notes = await listBoardNotes(parent.id);
+  expect(
+    "กระดานผูกกับงานชิ้นเดียว ไม่รั่วข้ามงาน",
+    notes.length === 1 && notes[0]?.title === "สั่งงานกุ้บกิ้บ",
+    `มี ${notes.length} โน้ต`,
+  );
+
+  const rendered = renderBoard(notes, (id) => requireAgent(id).name) ?? "";
+  expect(
+    "กระดานที่แนบเข้า context บอกว่าใครเขียน",
+    rendered.includes("โฟ้ดโฟ้ด") && rendered.includes("ร่างหนังสือเชิญประชุม"),
+    rendered.split("\n")[2] ?? "",
+  );
+
+  // ── ประวัติบทสนทนาแยกตามเอเจ้นท์ ────────────────────────────────
+  await markTaskDone(parent.id, "คำตอบของโฟ้ดโฟ้ด");
+  await markTaskDone(child.id, "ร่างของกุ้บกิ้บ");
+
+  const forDocWriter = await getConversationHistory(
+    THREAD,
+    grandchild.id,
+    10,
+    "doc-writer",
+  );
+  expect(
+    "ประวัติกรองด้วย agentId — ไม่เอาคำพูดของตัวอื่นมาเป็นของตัวเอง",
+    forDocWriter.length === 1 && forDocWriter[0]?.result === "ร่างของกุ้บกิ้บ",
+    `ได้ ${forDocWriter.length} เทิร์น`,
+  );
+
+  const unfiltered = await getConversationHistory(THREAD, grandchild.id, 10);
+  expect(
+    "ไม่กรองยังได้ของทุกตัวเหมือนเดิม (ไม่ได้เปลี่ยนพฤติกรรมผู้เรียกอื่น)",
+    unfiltered.length === 2,
+    `ได้ ${unfiltered.length} เทิร์น`,
+  );
+
+  // ── ตารางเส้นทาง ห้อง → เอเจ้นท์ ────────────────────────────────
+  expect(
+    "ห้องที่ไม่มีในตาราง ตกมาที่โฟ้ดโฟ้ดเหมือนเดิม",
+    (await resolveAgentForChannel(ROOM)) === "fodfod",
+    "ค่าตั้งต้นไม่เปลี่ยน",
+  );
+
+  await setRoute(ROOM, "doc-writer", "ห้องทดสอบ");
+  expect(
+    "แก้เส้นทางแล้วมีผลทันที",
+    (await resolveAgentForChannel(ROOM)) === "doc-writer",
+    "ห้องทดสอบ → กุ้บกิ้บ",
+  );
+
+  await setRoute(ROOM, "agent-ที่ไม่มีจริง", "ห้องทดสอบ");
+  expect(
+    "เส้นทางที่ชี้ไปหา agent ที่ไม่มีจริง ถอยกลับแทนที่จะพังตอน worker หยิบงาน",
+    (await resolveAgentForChannel(ROOM)) === "fodfod",
+    "ถอยกลับค่าตั้งต้น",
+  );
+
+  const routes = await listRoutes();
+  expect(
+    "หน้าจัดการเห็นทั้งห้องตั้งต้นและห้องที่เพิ่มเอง",
+    routes.some((row) => row.channelId === ROOM && !row.isDefault),
+    `${routes.length} เส้นทาง`,
+  );
+
+  await resetRoute(ROOM);
+  expect(
+    "คืนค่าเดิม = ลบแถวทิ้ง",
+    (await resolveAgentForChannel(ROOM)) === "fodfod" &&
+      !(await listRoutes()).some((row) => row.channelId === ROOM),
+    "หายจากตารางแล้ว",
+  );
+
+  // ── สิทธิ์เครื่องมือ ─────────────────────────────────────────────
+  const ctx = {
+    task: grandchild,
+    onToolCall: () => undefined,
+  };
+  const fodfodTools = await buildToolsForAgent(
+    requireAgent("fodfod").allowedTools,
+    ctx,
+  );
+  const names = fodfodTools.map((tool) => tool.name);
+  expect(
+    "โฟ้ดโฟ้ดได้ ask_agent กับ write_board_note",
+    names.includes("ask_agent") && names.includes("write_board_note"),
+    names.join(", "),
+  );
+
+  const moodsanTools = await buildToolsForAgent(
+    requireAgent("moodsan").allowedTools,
+    ctx,
+  );
+  const moodsanNames = moodsanTools.map((tool) => tool.name);
+  expect(
+    "น้องมุดสังยังไม่ได้เครื่องมือใหม่สักตัว",
+    !moodsanNames.includes("ask_agent") &&
+      !moodsanNames.includes("write_board_note"),
+    moodsanNames.join(", "),
+  );
+
+  // ── ความจำรายตัว ───────────────────────────────────────────────
+  const pendingNote = await addNote({
+    agentId: "doc-writer",
+    title: "สำนวนที่ผู้อำนวยการชอบ",
+    body: "ขึ้นต้นด้วย 'ด้วยโรงเรียน...' ไม่ใช้ 'เนื่องด้วย'",
+    sourceTaskId: child.id,
+  });
+  expect(
+    "โน้ตที่เอเจ้นท์จดเองเริ่มที่สถานะรออนุมัติ",
+    pendingNote.status === "pending",
+    pendingNote.status,
+  );
+  expect(
+    "โน้ตที่ยังไม่อนุมัติ ไม่ถูกแนบเข้างาน",
+    (await attachableNotes("doc-writer")).every(
+      (note) => note.id !== pendingNote.id,
+    ),
+    "ยังไม่ถึงมือโมเดล",
+  );
+
+  await approveNote(pendingNote.id);
+  const attached = await attachableNotes("doc-writer");
+  expect(
+    "อนุมัติแล้วถูกแนบ",
+    attached.some((note) => note.id === pendingNote.id),
+    `แนบ ${attached.length} ข้อ`,
+  );
+  expect(
+    "ความจำของตัวอื่นไม่รั่วข้ามตัว",
+    (await attachableNotes("fodfod")).every(
+      (note) => note.id !== pendingNote.id,
+    ),
+    "โฟ้ดโฟ้ดไม่เห็นของกุ้บกิ้บ",
+  );
+  expect(
+    "น้องมุดสังไม่มีความจำถาวร (ปิดไว้ในไฟล์นิยาม)",
+    requireAgent("moodsan").memory === false,
+    "memory: false",
+  );
+
+  const replacement = await addNote({
+    agentId: "doc-writer",
+    title: "สำนวนที่ผู้อำนวยการชอบ (ฉบับปรับปรุง)",
+    body: "ขึ้นต้นด้วย 'ด้วยโรงเรียน...' และลงท้ายด้วย 'จึงเรียนมาเพื่อโปรดพิจารณา'",
+    replacesId: pendingNote.id,
+  });
+  await approveNote(replacement.id);
+  const afterReplace = await listNotes("doc-writer");
+  expect(
+    "โน้ตที่ถูกเขียนทับเข้ากรุตอนอนุมัติตัวใหม่ ไม่ถูกลบทิ้ง",
+    afterReplace.find((note) => note.id === pendingNote.id)?.status ===
+      "archived",
+    "archived (ยังอยู่ในตาราง)",
+  );
+  expect(
+    "โน้ตที่เข้ากรุแล้วไม่ถูกแนบอีก",
+    (await attachableNotes("doc-writer")).every(
+      (note) => note.id !== pendingNote.id,
+    ),
+    "เหลือเฉพาะฉบับปรับปรุง",
+  );
+  const rendered2 = renderNotes(await attachableNotes("doc-writer"));
+  expect(
+    "ข้อความที่แนบมีรหัสให้อ้างตอนเขียนทับ",
+    rendered2.includes(replacement.id.slice(0, 8)),
+    rendered2.slice(0, 60).replace(/\n/g, " "),
+  );
+
+  for (const note of afterReplace) await deleteNote(note.id);
+
+  // ── เครื่องมือค้นฐานข้อมูลผลงาน ──────────────────────────────────
+  const fodfodAll = requireAgent("fodfod").allowedTools;
+  expect(
+    "โฟ้ดโฟ้ดค้นฐานข้อมูลผลงานได้",
+    fodfodAll.includes("search_records"),
+    fodfodAll.join(", "),
+  );
+  expect(
+    "น้องมุดสังค้นข้ามครูไม่ได้",
+    !requireAgent("moodsan").allowedTools.includes("search_records"),
+    "ไม่มีในรายการสิทธิ์",
+  );
+
+  const byStaff = await summarizeByStaff({ fiscalYear: currentPeriod().fiscalYear });
+  expect(
+    "สรุปรายคนนับครูที่ยังไม่มีรายงานด้วย (ไม่ใช่หายไปจากคำตอบ)",
+    byStaff.length > 0 && byStaff.every((row) => typeof row.records === "number"),
+    `${byStaff.length} คน · ยังไม่มีรายงาน ${byStaff.filter((r) => r.records === 0).length} คน`,
+  );
+
+  // ── โปรเจกต์ = กล่องที่ปิดได้ ────────────────────────────────────
+  await ensureProject(THREAD, "เธรดทดสอบ");
+  await addProjectNote({
+    sourceRef: THREAD,
+    agentId: "fodfod",
+    taskId: parent.id,
+    title: "ผู้ใช้ไม่เอาแบบทางการมาก",
+    body: "ให้เขียนสั้น ตรงประเด็น",
+  });
+
+  const open = await getProject(THREAD);
+  const openNotes = await listProjectNotes(THREAD);
+  expect(
+    "กล่องเกิดเองจากเธรด ไม่ต้องกดสร้าง",
+    open?.status === "open" && openNotes.length === 1,
+    `status=${open?.status} · ${openNotes.length} บันทึก`,
+  );
+  expect(
+    "บันทึกของกล่องแนบเข้า context ได้ตอนกล่องเปิด",
+    (renderProjectNotes(openNotes, (id) => requireAgent(id).name) ?? "").includes(
+      "ให้เขียนสั้น",
+    ),
+    "แนบแล้ว",
+  );
+
+  await setProjectSwitch(THREAD, { ignoreKnowledge: true, autoApprove: true });
+  const switched = await getProject(THREAD);
+  expect(
+    "สวิตช์ \"อย่าเอาความรู้เดิมมาใช้\" กับ \"จำไว้เลย\" เก็บค่าได้",
+    switched?.ignoreKnowledge === true && switched?.autoApprove === true,
+    `ignore=${switched?.ignoreKnowledge} auto=${switched?.autoApprove}`,
+  );
+
+  await closeProject(THREAD);
+  const closed = await getProject(THREAD);
+  expect(
+    "ปิดกล่องแล้วบันทึกยังอยู่ ไม่ได้ถูกลบ (แค่หยุดแนบ)",
+    closed?.status === "closed" && (await listProjectNotes(THREAD)).length === 1,
+    "ยังอยู่ครบ",
+  );
+
+  // ── ที่อยู่ของไฟล์ผลงาน ─────────────────────────────────────────
+  await storeOutputFile(parent.id, "ร่างสคริปต์.md", "# ทดสอบ");
+  const fromChild = await listOutputFiles(child.rootTaskId ?? child.id);
+  expect(
+    "ขั้นถัดไปเห็นไฟล์ที่ขั้นก่อนสร้างไว้ (ที่เก็บผูกกับงานหนึ่งชิ้น)",
+    fromChild.some((file) => file.filename === "ร่างสคริปต์.md"),
+    outputDirOf(child).replace(process.cwd(), "."),
+  );
+
+  // เก็บกวาด — ลบตัวแม่แล้วลูกทั้งสายกับกระดานหายตาม
+  await deleteTask(parent.id);
+  await deleteTask(other.id);
+  await rm(taskStorageDir(parent.id), { recursive: true, force: true });
+  // กล่องไม่ได้ผูกกับ task จึงไม่หายตาม — ต้องเก็บเอง (บันทึกในกล่อง cascade ตาม)
+  await db.delete(projects).where(eq(projects.sourceRef, THREAD));
+  expect(
+    "ลบงานทดสอบทิ้งหมดแล้ว",
+    (await listBoardNotes(parent.id)).length === 0,
+    "กระดานหายตามงาน",
+  );
+
+  report();
+}
+
+function report(): void {
+  for (const { name, ok, detail } of results) {
+    console.log(`${ok ? "✅" : "❌"} ${name} — ${detail}`);
+  }
+  const failed = results.filter((r) => !r.ok).length;
+  console.log(failed === 0 ? "\nผ่านทั้งหมด" : `\nไม่ผ่าน ${failed} ข้อ`);
+  if (failed > 0) process.exitCode = 1;
+}
+
+main()
+  .catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(() => closeDb());

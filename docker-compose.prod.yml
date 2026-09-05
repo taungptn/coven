@@ -1,0 +1,62 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aioffice
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?ต้องตั้ง POSTGRES_PASSWORD ใน .env}
+      POSTGRES_DB: aioffice
+      TZ: Asia/Bangkok
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aioffice -d aioffice"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # ไม่ publish พอร์ตออกนอกเครื่อง — เข้าถึงได้เฉพาะจาก container อื่นในเครือข่ายนี้
+    expose:
+      - "5432"
+
+  app:
+    build: .
+    restart: unless-stopped
+    # รอให้งานที่ทำอยู่จบก่อนค่อยดับ — ค่าเริ่มต้นของ Docker คือ 10 วินาที
+    # ซึ่งสั้นกว่าการอ่านเกียรติบัตรหนึ่งใบ (15–60 วิ) ทุก deploy จึงฆ่างานที่ครูเพิ่งส่ง
+    stop_grace_period: 120s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # ไม่ใช้ env_file เพราะ Docker Compose ตีความ $ ในค่าเป็นตัวแปรแล้วแทนที่ทิ้ง
+    # รหัสผ่าน MyOffice มี $ อยู่ จึงถูกกลืนหายไปหนึ่งตัวก่อนถึงแอป
+    # ให้ mount .env เข้าไปแล้วปล่อยให้ dotenv ในแอปอ่านเอง (dotenv ไม่ตีความ $)
+    environment:
+      DATABASE_URL: postgres://aioffice:${POSTGRES_PASSWORD}@postgres:5432/aioffice
+      PORT: 3001
+      HOST: 0.0.0.0
+    volumes:
+      - appdata:/app/data
+      - ./.env:/app/.env:ro
+    expose:
+      - "3001"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?ต้องตั้ง DOMAIN ใน .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+
+volumes:
+  pgdata:
+  appdata:
+  caddydata:
+  caddyconfig:

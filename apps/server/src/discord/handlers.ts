@@ -1,0 +1,132 @@
+import { ThreadAutoArchiveDuration, type Message } from "discord.js";
+
+import { config } from "../config.js";
+import { addTaskEvent, addTaskFile, createTask } from "../db/repo.js";
+import { listenChannels, resolveAgentForChannel } from "../db/routes.js";
+import { enqueueTask } from "../queue/index.js";
+import { guessMimeType, storeTaskFile } from "../storage/files.js";
+import { handleAdminCommand } from "./admin-commands.js";
+
+/** ไฟล์แนบใหญ่กว่านี้ไม่ดาวน์โหลด */
+const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+
+const DEFAULT_PROMPT_WITH_FILES = "ช่วยดูไฟล์ที่แนบมาให้หน่อย";
+
+function makeThreadName(input: string): string {
+  const cleaned = input.replace(/\s+/g, " ").trim();
+  if (cleaned.length === 0) return "งานใหม่";
+  return cleaned.length > 90 ? `${cleaned.slice(0, 89)}…` : cleaned;
+}
+
+/**
+ * รับข้อความจาก Discord แล้วแปลงเป็น task
+ *
+ * ขอบเขต: ตอบเฉพาะเจ้าของระบบ และเฉพาะในห้อง #fodfod หรือ thread ที่แตกจากห้องนั้น
+ * ข้อความอื่นทั้งหมดถูกเมิน — bot ไม่ยุ่งกับห้องแจ้งเตือนของตัวเอง
+ */
+export async function handleDiscordMessage(message: Message): Promise<void> {
+  if (!config.discord.enabled) return;
+  if (message.author.bot) return;
+  if (message.author.id !== config.discord.ownerId) return;
+  // DM ไม่รองรับ — ต้องอยู่ในเซิร์ฟเวอร์เท่านั้น (และ startThread ต้องการ guild)
+  if (!message.inGuild()) return;
+
+  // ห้องที่บอทรับงาน มาจากตารางเส้นทาง (ห้องตั้งต้น + ห้องที่ผู้ดูแลเพิ่มเอง)
+  // ห้องเฝ้าดูหนังสืออยู่ในนั้นด้วย เพื่อให้ถามต่อจากการแจ้งเตือนได้
+  const acceptedChannels = await listenChannels();
+  const channel = message.channel;
+
+  // คำสั่งผู้ดูแล — ตอบในโค้ดตรง ๆ ไม่เรียกโมเดล และไม่เปิด thread ใหม่ให้รก
+  // ต้องดักก่อน startThread ข้างล่าง ไม่งั้นทุกคำสั่งจะทิ้ง thread ว่างไว้หนึ่งอัน
+  const content = message.content.trim();
+  if (content.startsWith("/")) {
+    const inAcceptedPlace = channel.isThread()
+      ? Boolean(channel.parentId && acceptedChannels.has(channel.parentId))
+      : acceptedChannels.has(channel.id);
+    if (inAcceptedPlace && (await handleAdminCommand(message, content))) {
+      return;
+    }
+  }
+
+  let sourceRef: string;
+  /** ห้องต้นทางจริง — thread ใช้เส้นทางของห้องแม่ ไม่ใช่ของตัว thread เอง */
+  let routeChannelId: string;
+
+  if (channel.isThread()) {
+    // คุยต่อใน thread เดิม — task ใหม่จะได้ context ของ thread นี้ไปด้วย
+    if (!channel.parentId || !acceptedChannels.has(channel.parentId)) return;
+    sourceRef = channel.id;
+    routeChannelId = channel.parentId;
+  } else if (acceptedChannels.has(channel.id)) {
+    const input = message.content.trim();
+    const thread = await message.startThread({
+      name: makeThreadName(input || DEFAULT_PROMPT_WITH_FILES),
+      autoArchiveDuration: ThreadAutoArchiveDuration.OneDay,
+    });
+    sourceRef = thread.id;
+    routeChannelId = channel.id;
+  } else {
+    return;
+  }
+
+  const input = message.content.trim();
+  if (input.length === 0 && message.attachments.size === 0) return;
+
+  const agentId = await resolveAgentForChannel(routeChannelId);
+
+  const task = await createTask({
+    source: "discord",
+    sourceRef,
+    agentId,
+    input: input.length > 0 ? input : DEFAULT_PROMPT_WITH_FILES,
+  });
+
+  await addTaskEvent(task.id, "queued", "รับงานจาก Discord", {
+    channelId: channel.id,
+    threadId: sourceRef,
+    agentId,
+  });
+
+  for (const attachment of message.attachments.values()) {
+    try {
+      if (attachment.size > MAX_ATTACHMENT_BYTES) {
+        await addTaskEvent(
+          task.id,
+          "queued",
+          `ข้ามไฟล์ ${attachment.name} เพราะใหญ่เกิน 20MB`,
+        );
+        continue;
+      }
+
+      const response = await fetch(attachment.url);
+      if (!response.ok) {
+        throw new Error(`ดาวน์โหลดไม่สำเร็จ (HTTP ${response.status})`);
+      }
+
+      const data = Buffer.from(await response.arrayBuffer());
+      const stored = await storeTaskFile(task.id, attachment.name, data);
+
+      await addTaskFile({
+        taskId: task.id,
+        filename: stored.filename,
+        storagePath: stored.storagePath,
+        mimeType: guessMimeType(
+          stored.filename,
+          attachment.contentType ?? undefined,
+        ),
+        sizeBytes: stored.sizeBytes,
+        sha256: stored.sha256,
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      await addTaskEvent(
+        task.id,
+        "queued",
+        `เก็บไฟล์ ${attachment.name} ไม่สำเร็จ: ${detail}`,
+      );
+    }
+  }
+
+  await enqueueTask(task.id);
+  await message.react("⏳").catch(() => undefined);
+}

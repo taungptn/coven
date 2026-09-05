@@ -1,0 +1,19 @@
+{
+  "name": "ai-office",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @ai-office/server dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "db:migrate": "pnpm --filter @ai-office/server db:migrate",
+    "task": "pnpm --filter @ai-office/server task"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.12",
+    "typescript": "^5.9.0"
+  }
+}

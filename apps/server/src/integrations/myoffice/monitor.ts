@@ -1,0 +1,134 @@
+import { config } from "../../config.js";
+import {
+  hasSeededSource,
+  markSourceSeeded,
+  listPendingDocuments,
+  markDocumentsNotified,
+  recordDocuments,
+  recordSystemMessage,
+} from "../../db/repo.js";
+import { resolveAgentForChannel } from "../../db/routes.js";
+import { buildDocumentSummary } from "./format.js";
+import { notifyAlert, notifyNewDocuments } from "../../discord/notify.js";
+import { createMyOfficeClient } from "./client.js";
+import type { ParsedDocument } from "./parser.js";
+import {
+  findCategory,
+  MYOFFICE_SOURCES,
+  parseArchive,
+  parsePendingBadges,
+  parseInbox,
+  type MyOfficeSource,
+} from "./parser.js";
+
+export interface CheckResult {
+  source: MyOfficeSource;
+  label: string;
+  found: number;
+  isNew: number;
+  seeded: boolean;
+}
+
+/**
+ * ตรวจแฟ้มรับทั้งหมดหนึ่งรอบ
+ *
+ * รันครั้งแรกของแต่ละแฟ้มจะบันทึกทุกฉบับแบบเงียบ (ไม่แจ้งเตือน)
+ * เพราะของที่มีอยู่แล้วไม่ใช่ "ของใหม่" สำหรับผู้ใช้ — แจ้งย้อนหลังทั้งกระดานมีแต่รบกวน
+ */
+export async function checkMyOffice(): Promise<CheckResult[]> {
+  const client = createMyOfficeClient();
+  const results: CheckResult[] = [];
+
+  // รหัสบุคคลใช้ประกอบ URL ของหน้าเข้าใหม่ — อ่านจากหน้าแรกแทนการฝังเลขไว้
+  const home = await client.fetchPage("/");
+  const category = findCategory(home);
+
+  // ป้าย "เอกสารรอดำเนินการ" บอกว่าประเภทไหนมีของค้างกี่เรื่อง
+  // ใช้ข้ามการดึงหน้าที่ไม่มีของ และใช้เทียบว่าตัวแยกข้อมูลยังทำงานถูกอยู่ไหม
+  const badges = parsePendingBadges(home);
+
+  for (const source of Object.keys(MYOFFICE_SOURCES) as MyOfficeSource[]) {
+    const meta = MYOFFICE_SOURCES[source];
+    const parsed: ParsedDocument[] = [];
+    const badgeCount = badges[source];
+
+    // 1) หน้า "เข้าใหม่" — หนังสือมาถึงที่นี่ก่อน จึงเป็นสัญญาณหลัก
+    //    (อ่านอย่างเดียว ไม่แตะปุ่มลงทะเบียนรับ)
+    if (category && badgeCount !== 0) {
+      const inboxHtml = await client.fetchPage(
+        meta.inboxPath.replace("{category}", category),
+      );
+      const inboxDocs = parseInbox(source, inboxHtml, config.myoffice.baseUrl);
+      parsed.push(...inboxDocs);
+
+      // ป้ายบอกว่ามีของค้าง แต่แยกข้อมูลไม่ได้เลย = ตัวแยกข้อมูลพัง
+      // ต้องดังพอให้รู้ตัว ไม่ใช่เงียบแล้วปล่อยหนังสือหลุด
+      if (badgeCount !== undefined && badgeCount > 0 && inboxDocs.length === 0) {
+        const warning =
+          `⚠️ ${meta.label}: หน้าแรกบอกว่ามี ${badgeCount} เรื่องรอดำเนินการ ` +
+          `แต่ระบบแยกข้อมูลไม่ได้เลย — โครงหน้าเว็บอาจเปลี่ยน ต้องแก้ตัวแยกข้อมูล`;
+        console.error(`[scout] ${warning}`);
+        await notifyAlert(warning).catch(() => undefined);
+      }
+    }
+
+    // 2) แฟ้มรับ — ตัวสำรอง จับของที่ผู้ใช้กดรับไปตอนระบบเราไม่ได้รัน
+    //    (tkk1 ไม่มี เพราะแฟ้มของมันคือบันทึกที่เราส่งออก ไม่ใช่ที่ส่งเข้ามา)
+    if (meta.archivePath) {
+      const archiveHtml = await client.fetchPage(
+        meta.archivePath.replace("{category}", category ?? ""),
+      );
+      parsed.push(...parseArchive(source, archiveHtml, config.myoffice.baseUrl));
+    }
+
+    // ฉบับเดียวกันอาจโผล่ทั้งสองหน้า — ตัดซ้ำด้วย externalId ก่อนบันทึก
+    const unique = [
+      ...new Map(parsed.map((doc) => [doc.externalId, doc])).values(),
+    ];
+
+    // ครั้งแรกที่ตรวจแฟ้มนี้ = บันทึกเงียบ ๆ ของที่มีอยู่แล้วไม่ใช่ "ของใหม่"
+    const seeded = !(await hasSeededSource(source));
+    const inserted = await recordDocuments(unique, { silent: seeded });
+    if (seeded) await markSourceSeeded(source);
+
+    results.push({
+      source,
+      label: meta.label,
+      found: unique.length,
+      isNew: seeded ? 0 : inserted.length,
+      seeded,
+    });
+  }
+
+  // แจ้งจาก "รายการที่ยังไม่ได้แจ้ง" ไม่ใช่จากผลรอบนี้อย่างเดียว
+  // ทำให้ของที่แจ้งไม่สำเร็จรอบก่อน (เช่น Discord ล่ม) ถูกแจ้งซ้ำในรอบถัดไป
+  const pending = await listPendingDocuments();
+  if (pending.length > 0) {
+    // โพสต์ข้อความดิบ (ไม่เรียกโมเดล จึงไม่มีค่าใช้จ่ายและไม่มีทางพิมพ์ผิด)
+    const threadId = await notifyNewDocuments(pending);
+
+    // ทำเครื่องหมายเฉพาะเมื่อส่งถึงจริง มิฉะนั้นปล่อยค้างไว้ให้รอบหน้าลองใหม่
+    if (threadId) {
+      await markDocumentsNotified(pending.map((doc) => doc.id));
+
+      // บันทึกไว้เป็น context ของ thread นั้น เพื่อให้ถามต่อกับโฟ้ดโฟ้ดได้
+      // ผูกกับ thread จึงไม่ปนกับบทสนทนาอื่นและไม่สะสมข้ามการแจ้งเตือน
+      if (threadId !== "sent") {
+        // เจ้าของ thread คือเอเจ้นท์ที่รับงานจากห้องเฝ้าดู ตามตารางเส้นทาง
+        // ต้องเป็นตัวเดียวกับที่จะตอบคำถามต่อใน thread นี้ ไม่งั้นบันทึกนี้
+        // จะไม่ถูก replay กลับเข้าไปเลย (ประวัติกรองด้วย agentId)
+        const owner = await resolveAgentForChannel(
+          config.discord.channels.webMonitor,
+        );
+        await recordSystemMessage({
+          sourceRef: threadId,
+          agentId: owner,
+          input: "[ระบบแจ้งอัตโนมัติ] พบหนังสือใหม่ใน MyOffice",
+          result: buildDocumentSummary(pending),
+        }).catch(() => undefined);
+      }
+    }
+  }
+
+  return results;
+}

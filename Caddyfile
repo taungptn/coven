@@ -1,0 +1,44 @@
+# Caddy ขอใบรับรอง HTTPS จาก Let's Encrypt ให้อัตโนมัติ และต่ออายุเอง
+# LINE บังคับว่า webhook ต้องเป็น HTTPS ที่มีใบรับรองถูกต้อง จึงต้องมีชั้นนี้
+{$DOMAIN} {
+	encode gzip
+
+	# ทั้งโดเมนนี้ไม่ให้ search engine เก็บ ไม่ว่าจะเส้นทางไหน
+	# ใส่ที่ชั้นนี้ชั้นเดียวจบ แทนการไล่ใส่ทีละ route แล้วลืมบางอัน
+	header X-Robots-Tag "noindex, nofollow, noarchive, nosnippet"
+
+	handle /robots.txt {
+		header Content-Type "text/plain; charset=utf-8"
+		respond `User-agent: *
+Disallow: /
+` 200
+	}
+
+	# เปิดสาธารณะเฉพาะ webhook ของ LINE เท่านั้น
+	handle /webhook/line* {
+		reverse_proxy app:3001
+	}
+
+	# หน้า dashboard ของผู้ดูแล — มีรหัสผ่านของตัวเองที่ชั้นแอป
+	# (ไม่ตั้ง ADMIN_PASSWORD ใน .env = แอปไม่ลงทะเบียน route นี้เลย ได้ 404)
+	handle /admin* {
+		reverse_proxy app:3001
+	}
+	handle /api/admin* {
+		reverse_proxy app:3001
+	}
+
+	# หน้าครู (LIFF) — ยืนยันตัวตนด้วย ID token ของ LINE ที่ชั้นแอป
+	handle /liff* {
+		reverse_proxy app:3001
+	}
+	handle /api/me* {
+		reverse_proxy app:3001
+	}
+
+	# ส่วนอื่นปิดไว้หมด — /api/tasks กับ /health ห้ามโผล่ออกเน็ตเด็ดขาด
+	# เพราะเปิดให้อ่านข้อมูลครูทั้งโรงเรียนโดยไม่ต้องยืนยันตัวตน
+	handle {
+		respond "Not found" 404
+	}
+}

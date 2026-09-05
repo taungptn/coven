@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# ส่งโค้ดขึ้น VPS แล้ว rebuild — ใช้แทนการพิมพ์ rsync/ssh เองทุกครั้ง
+#   ./deploy.sh          ส่งโค้ด + rebuild + ดู log
+#   ./deploy.sh --logs   ดู log อย่างเดียว
+#   ./deploy.sh --stop   หยุด app บน VPS (ก่อนพัฒนาบน Mac)
+#   ./deploy.sh --start  เปิด app บน VPS กลับ
+set -euo pipefail
+
+HOST="${AIOFFICE_HOST:-root@165.232.171.65}"
+REMOTE_DIR=/opt/aioffice
+COMPOSE="docker compose -f docker-compose.prod.yml"
+
+case "${1:-deploy}" in
+  --logs)  exec ssh "$HOST" "cd $REMOTE_DIR && $COMPOSE logs -f --tail 50 app" ;;
+  --stop)  ssh "$HOST" "cd $REMOTE_DIR && $COMPOSE stop app" && echo "หยุด app บน VPS แล้ว — พัฒนาบน Mac ได้"; exit 0 ;;
+  --start) ssh "$HOST" "cd $REMOTE_DIR && $COMPOSE start app" && echo "เปิด app บน VPS กลับแล้ว"; exit 0 ;;
+esac
+
+echo "==> ตรวจ type ก่อนส่ง"
+pnpm -r typecheck
+
+# .env ถูกกันไว้ไม่ให้ซิงก์ เพราะค่าบน VPS ต่างจากบน Mac
+# (DATABASE_URL ชี้คนละที่ · VPS มี DOMAIN/POSTGRES_PASSWORD ที่ Mac ไม่มี)
+# ถ้าเผลอทับ ระบบจะสตาร์ทไม่ขึ้นและรหัส Postgres ที่ฐานข้อมูลใช้อยู่จะหาย
+echo "==> ส่งโค้ดขึ้น $HOST (ไม่รวม .env)"
+rsync -a --stats \
+  --exclude node_modules --exclude .git --exclude data/storage \
+  --exclude tmp --exclude docs/samples \
+  --exclude '.env' --exclude '.env.backup-*' \
+  ./ "$HOST:$REMOTE_DIR/"
+
+echo "==> rebuild"
+ssh "$HOST" "cd $REMOTE_DIR && $COMPOSE up -d --build app"
+
+echo "==> log ล่าสุด"
+ssh "$HOST" "cd $REMOTE_DIR && $COMPOSE logs --tail 20 app"

@@ -1,0 +1,130 @@
+import type { Job } from "pg-boss";
+
+import { getAgent } from "../agents/registry.js";
+import { runAgent } from "../agents/runtime.js";
+import {
+  addTaskEvent,
+  getConversationHistory,
+  getTask,
+  listTaskFiles,
+  markTaskDone,
+  markTaskFailed,
+  markTaskRunning,
+} from "../db/repo.js";
+import { addBoardNote } from "../db/work.js";
+import { notifyAlert } from "../discord/notify.js";
+import { checkMyOffice } from "../integrations/myoffice/monitor.js";
+import { notifyTaskFailed, notifyTaskFinished } from "../notify/index.js";
+import {
+  CHECK_MYOFFICE_QUEUE,
+  getQueue,
+  RUN_TASK_QUEUE,
+  type RunTaskJob,
+} from "./index.js";
+
+async function processTask(taskId: string): Promise<void> {
+  const task = await getTask(taskId);
+  if (!task) {
+    console.error(`[worker] ไม่พบ task ${taskId}`);
+    return;
+  }
+
+  await markTaskRunning(task.id);
+  await addTaskEvent(task.id, "started", `เริ่มงานโดย ${task.agentId}`);
+
+  const files = await listTaskFiles(task.id);
+  // agent ที่ตั้ง historyLimit: 0 ไม่ต้องแตะฐานข้อมูลเลย ไม่ใช่แค่ทิ้งผลทีหลัง
+  const historyLimit = getAgent(task.agentId)?.historyLimit;
+  const history =
+    task.sourceRef && historyLimit !== 0
+      ? await getConversationHistory(
+          task.sourceRef,
+          task.id,
+          historyLimit,
+          // ประวัติของตัวเองเท่านั้น — ใน thread เดียวกันมีหลายตัวทำงานได้
+          task.agentId,
+        )
+      : [];
+
+  const result = await runAgent({ task, files, history });
+
+  await markTaskDone(task.id, result.text);
+
+  /**
+   * ผลของ "ขั้นย่อย" ขึ้นกระดานให้ขั้นถัดไปเห็น
+   *
+   * ไม่เขียนผลของตัวแม่ เพราะตัวแม่มักตอบว่า "กำลังดำเนินการให้" ตอนที่ส่งงานต่อ
+   * ซึ่งไม่มีประโยชน์กับใคร มีแต่จะเบียดของจริงบนกระดาน
+   */
+  if (task.rootTaskId && task.rootTaskId !== task.id) {
+    await addBoardNote({
+      rootTaskId: task.rootTaskId,
+      taskId: task.id,
+      agentId: task.agentId,
+      kind: "result",
+      title: task.stage,
+      body: result.text,
+    }).catch(() => undefined);
+  }
+  await addTaskEvent(task.id, "completed", "งานเสร็จ", {
+    model: result.model,
+    costUsd: Number(result.costUsd.toFixed(6)),
+    toolCalls: result.toolCalls,
+    rounds: result.rounds,
+    tools: result.toolBreakdown,
+  });
+
+  await notifyTaskFinished({ ...task, result: result.text }, result);
+}
+
+/**
+ * Worker รันอยู่ใน process เดียวกับ API server
+ * แยกออกไปเป็นคนละ process ได้ตอนขึ้น VPS โดยไม่ต้องแก้โค้ดส่วนนี้
+ */
+export async function startWorker(): Promise<void> {
+  const boss = getQueue();
+
+  await boss.work<RunTaskJob>(
+    RUN_TASK_QUEUE,
+    { batchSize: 1, pollingIntervalSeconds: 1 },
+    async (jobs: Job<RunTaskJob>[]) => {
+      for (const job of jobs) {
+        const { taskId } = job.data;
+        try {
+          await processTask(taskId);
+        } catch (error) {
+          const message =
+            error instanceof Error ? error.message : String(error);
+          console.error(`[worker] task ${taskId} ล้มเหลว:`, error);
+
+          // เก็บความล้มเหลวไว้ที่ตัว task แล้วจบ job ปกติ
+          // ไม่ throw ต่อ เพื่อไม่ให้ worker ตายทั้งตัว
+          await markTaskFailed(taskId, message).catch(() => undefined);
+          await addTaskEvent(taskId, "failed", message).catch(() => undefined);
+          await notifyTaskFailed(taskId, message).catch(() => undefined);
+        }
+      }
+    },
+  );
+
+  // ตัวเฝ้าดู MyOffice — ทำงานตามตารางที่ตั้งไว้
+  await boss.work(CHECK_MYOFFICE_QUEUE, async () => {
+    try {
+      const results = await checkMyOffice();
+      for (const r of results) {
+        const note = r.seeded
+          ? `บันทึกครั้งแรก ${r.found} ฉบับ (ไม่แจ้งเตือน)`
+          : `พบ ${r.found} ฉบับ ใหม่ ${r.isNew}`;
+        console.log(`[scout] ${r.label}: ${note}`);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("[scout] ตรวจ MyOffice ล้มเหลว:", error);
+      await notifyAlert(`🔴 ตรวจ MyOffice ล้มเหลว: ${message}`).catch(
+        () => undefined,
+      );
+    }
+  });
+
+  console.log(`[worker] พร้อมรับงานจากคิว "${RUN_TASK_QUEUE}"`);
+}

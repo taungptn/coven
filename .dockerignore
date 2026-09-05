@@ -1,0 +1,10 @@
+node_modules
+**/node_modules
+.git
+data/storage
+tmp
+docs/samples
+*.log
+.DS_Store
+.env
+.env.backup-*

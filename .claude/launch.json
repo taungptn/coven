@@ -1,0 +1,31 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "aioffice",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@ai-office/server",
+        "exec",
+        "tsx",
+        "src/dev/serve-admin.ts"
+      ],
+      "port": 3009
+    },
+    {
+      "name": "aioffice-preview",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "ADMIN_PREVIEW_PORT=3011",
+        "pnpm",
+        "--filter",
+        "@ai-office/server",
+        "exec",
+        "tsx",
+        "src/dev/serve-admin.ts"
+      ],
+      "port": 3011
+    }
+  ]
+}

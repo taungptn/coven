@@ -1,0 +1,132 @@
+import { config } from "../../config.js";
+
+const UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ai-office-scout/0.1";
+
+/** เก็บ cookie เท่าที่จำเป็นสำหรับ PHP session */
+class CookieJar {
+  private jar = new Map<string, string>();
+
+  absorb(response: Response): void {
+    for (const raw of response.headers.getSetCookie()) {
+      const pair = raw.split(";")[0];
+      const eq = pair?.indexOf("=") ?? -1;
+      if (!pair || eq <= 0) continue;
+      this.jar.set(pair.slice(0, eq), pair.slice(eq + 1));
+    }
+  }
+
+  header(): string {
+    return [...this.jar].map(([key, value]) => `${key}=${value}`).join("; ");
+  }
+
+  clear(): void {
+    this.jar.clear();
+  }
+}
+
+/**
+ * ตัวเชื่อมต่อระบบ MyOffice ของโรงเรียน
+ *
+ * จุดที่ต้องระวังเป็นพิเศษ: ต้องตามรีไดเรกต์เอง (redirect: "manual")
+ * เพราะ PHP ออก session id ใหม่ตอนล็อกอินสำเร็จโดยแนบมากับ response 302
+ * ถ้าปล่อยให้ fetch ตามให้ จะอ่าน Set-Cookie ได้แค่จากหน้าปลายทาง
+ * session ใหม่หลุดหาย แล้วล็อกอินไม่ติดโดยไม่มี error ใด ๆ
+ */
+export class MyOfficeClient {
+  private jar = new CookieJar();
+  private loggedIn = false;
+
+  constructor(
+    private readonly baseUrl: string,
+    private readonly username: string,
+    private readonly password: string,
+  ) {}
+
+  private async request(
+    url: string,
+    init: { method?: string; body?: URLSearchParams } = {},
+    maxHops = 5,
+  ): Promise<string> {
+    let current = url;
+
+    for (let hop = 0; hop <= maxHops; hop += 1) {
+      const response = await fetch(current, {
+        method: init.method ?? "GET",
+        body: hop === 0 ? init.body : undefined,
+        redirect: "manual",
+        headers: {
+          cookie: this.jar.header(),
+          "user-agent": UA,
+          referer: `${this.baseUrl}/`,
+          ...(hop === 0 && init.body
+            ? { "content-type": "application/x-www-form-urlencoded" }
+            : {}),
+        },
+      });
+
+      this.jar.absorb(response);
+
+      const location = response.headers.get("location");
+      if (response.status >= 300 && response.status < 400 && location) {
+        current = new URL(location, current).toString();
+        continue;
+      }
+
+      return response.text();
+    }
+
+    throw new Error(`ตามรีไดเรกต์เกิน ${maxHops} ครั้งที่ ${url}`);
+  }
+
+  private static isLoggedIn(html: string): boolean {
+    return html.includes("ออกจากระบบ");
+  }
+
+  async login(): Promise<void> {
+    this.jar.clear();
+    await this.request(`${this.baseUrl}/`); // รับ session ตั้งต้น
+
+    await this.request(`${this.baseUrl}/?name=user&file=login`, {
+      method: "POST",
+      body: new URLSearchParams({
+        username: this.username,
+        password: this.password,
+        submit: "เข้าระบบ",
+      }),
+    });
+
+    const home = await this.request(`${this.baseUrl}/`);
+    if (!MyOfficeClient.isLoggedIn(home)) {
+      throw new Error(
+        "ล็อกอิน MyOffice ไม่สำเร็จ — ตรวจ MYOFFICE_USER / MYOFFICE_PASSWORD ใน .env",
+      );
+    }
+    this.loggedIn = true;
+  }
+
+  /** ดึงหน้าเว็บ ถ้า session หมดอายุจะล็อกอินใหม่ให้อัตโนมัติหนึ่งครั้ง */
+  async fetchPage(path: string): Promise<string> {
+    if (!this.loggedIn) await this.login();
+
+    const url = new URL(path, `${this.baseUrl}/`).toString();
+    let html = await this.request(url);
+
+    if (!MyOfficeClient.isLoggedIn(html)) {
+      // session หมดอายุ (ระบบให้เวลาราว 3 ชั่วโมง) — ล็อกอินใหม่แล้วลองอีกครั้ง
+      this.loggedIn = false;
+      await this.login();
+      html = await this.request(url);
+    }
+
+    return html;
+  }
+}
+
+export function createMyOfficeClient(): MyOfficeClient {
+  const { baseUrl, username, password } = config.myoffice;
+  if (!username || !password) {
+    throw new Error("ยังไม่ได้ตั้ง MYOFFICE_USER / MYOFFICE_PASSWORD ใน .env");
+  }
+  return new MyOfficeClient(baseUrl, username, password);
+}

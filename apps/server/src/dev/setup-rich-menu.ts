@@ -1,0 +1,154 @@
+/**
+ * สร้างภาพเมนูลัด และติดตั้งขึ้น LINE OA
+ *
+ * แยกเป็นสองขั้นโดยตั้งใจ — ขั้นสร้างภาพไม่แตะบัญชีจริงเลย ดูภาพให้พอใจก่อน
+ * ค่อยสั่ง --apply ซึ่งเปลี่ยนสิ่งที่ครูทุกคนเห็นทันทีโดยไม่ต้องรอรอบ deploy
+ *
+ *   # 1) สร้างภาพไว้ดูก่อน (ไม่แตะ LINE)
+ *   pnpm --filter @ai-office/server exec tsx src/dev/setup-rich-menu.ts
+ *
+ *   # 2) พอใจแล้วค่อยติดตั้งจริง
+ *   pnpm --filter @ai-office/server exec tsx src/dev/setup-rich-menu.ts --apply
+ *
+ * ตัวเลือก:
+ *   --out <ไฟล์>    ที่เก็บภาพที่สร้าง (ค่าเริ่มต้น tmp/rich-menu.jpg)
+ *   --image <ไฟล์>  ใช้ภาพที่มีอยู่แล้วแทนการวาดใหม่ — สำหรับติดตั้งจากเครื่อง
+ *                   ที่ไม่มีฟอนต์ไทย (เช่น container บน VPS) ให้วาดจาก mac แล้วส่งไฟล์ไป
+ *   --keep-old      ไม่ลบเมนูเก่าชื่อเดียวกันทิ้ง
+ */
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, resolve } from "node:path";
+
+import { config, PROJECT_ROOT } from "../config.js";
+import { createLineClient } from "../line/client.js";
+import {
+  RICH_MENU_EXT,
+  RICH_MENU_MIME,
+  renderRichMenuImage,
+} from "../line/rich-menu-image.js";
+import {
+  buildRichMenuDefinition,
+  MENU_TILES,
+  RICH_MENU_NAME,
+} from "../line/rich-menu.js";
+
+/** LINE ไม่รับไฟล์เกิน 1MB */
+const MAX_IMAGE_BYTES = 1024 * 1024;
+
+interface Args {
+  apply: boolean;
+  keepOld: boolean;
+  out: string;
+  image?: string;
+}
+
+function parseArgs(argv: string[]): Args {
+  const args: Args = { apply: false, keepOld: false, out: `tmp/rich-menu.${RICH_MENU_EXT}` };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--apply") args.apply = true;
+    else if (arg === "--keep-old") args.keepOld = true;
+    else if (arg === "--out" || arg === "--image") {
+      const value = argv[i + 1];
+      if (!value) throw new Error(`${arg} ต้องตามด้วยพาธไฟล์`);
+      if (arg === "--out") args.out = value;
+      else args.image = value;
+      i += 1;
+    } else {
+      throw new Error(`ไม่รู้จักตัวเลือก ${arg}`);
+    }
+  }
+
+  return args;
+}
+
+function toAbsolute(path: string): string {
+  return isAbsolute(path) ? path : resolve(PROJECT_ROOT, path);
+}
+
+async function main(): Promise<void> {
+  const args = parseArgs(process.argv.slice(2));
+
+  const image = args.image
+    ? await readFile(toAbsolute(args.image))
+    : await renderRichMenuImage();
+
+  if (image.byteLength > MAX_IMAGE_BYTES) {
+    throw new Error(
+      `ภาพใหญ่ ${Math.round(image.byteLength / 1024)}KB — LINE รับไม่เกิน 1MB`,
+    );
+  }
+
+  if (!args.image) {
+    const out = toAbsolute(args.out);
+    await mkdir(dirname(out), { recursive: true });
+    await writeFile(out, image);
+    console.log(`🖼  วาดภาพเมนูแล้ว: ${out} (${Math.round(image.byteLength / 1024)}KB)`);
+  }
+
+  /**
+   * พิมพ์จากโครงที่จะส่งให้ LINE จริง ไม่ใช่จาก MENU_TILES
+   * เพราะบางปุ่มเปลี่ยนปลายทางตามค่าใน .env (ปุ่มตรวจสอบแก้ไขรายงานชี้ไป LIFF เมื่อตั้ง LIFF_ID)
+   * ถ้าพิมพ์จากผังตั้งต้น บรรทัดนี้จะโกหกว่าปุ่มยังเป็น postback อยู่
+   */
+  const definition = buildRichMenuDefinition();
+
+  console.log(`\nปุ่มบนเมนู ${definition.areas.length} ปุ่ม:`);
+  for (const area of definition.areas) {
+    const { x, y, width, height } = area.bounds;
+    const target = area.action.type === "uri" ? ` → ${area.action.uri}` : "";
+    console.log(
+      `  • ${area.action.label.padEnd(24)} ${area.action.type.padEnd(10)} ` +
+        `[${x},${y} ${width}×${height}]${target}`,
+    );
+  }
+
+  if (!args.apply) {
+    console.log(
+      "\nยังไม่ได้ติดตั้งขึ้น LINE — เปิดไฟล์ภาพดูให้พอใจก่อน\n" +
+        "พอใจแล้วสั่งซ้ำโดยเติม --apply",
+    );
+    return;
+  }
+
+  if (!config.line.enabled) {
+    throw new Error(
+      "ยังไม่ได้ตั้ง LINE_CHANNEL_SECRET / LINE_CHANNEL_ACCESS_TOKEN ใน .env",
+    );
+  }
+
+  const client = createLineClient();
+
+  /**
+   * ลบของเก่าก่อนสร้างใหม่ — LINE เก็บเมนูเก่าไว้ให้ทุกอัน (โควตา 1,000 อัน/บัญชี)
+   * ติดตั้งซ้ำสิบครั้งโดยไม่ลบ = ขยะสิบอันที่ไม่มีใครรู้ว่าอันไหนใช้อยู่
+   */
+  if (!args.keepOld) {
+    const existing = await client.listRichMenus();
+    for (const menu of existing.filter((item) => item.name === RICH_MENU_NAME)) {
+      await client.deleteRichMenu(menu.richMenuId);
+      console.log(`🗑  ลบเมนูเก่า ${menu.richMenuId}`);
+    }
+  }
+
+  const richMenuId = await client.createRichMenu(definition);
+  console.log(`✅ สร้างเมนู ${richMenuId}`);
+
+  // ไฟล์ที่ส่งมาเองด้วย --image อาจเป็น PNG ก็ได้ — ดูจากนามสกุล ไม่ใช่เดาว่าเป็นชนิดเดียวกับที่วาดเอง
+  const mime =
+    args.image && /\.png$/i.test(args.image) ? "image/png" : RICH_MENU_MIME;
+  await client.uploadRichMenuImage(richMenuId, image, mime);
+  console.log("✅ อัปโหลดภาพแล้ว");
+
+  await client.setDefaultRichMenu(richMenuId);
+  console.log(
+    "✅ ตั้งเป็นเมนูเริ่มต้นของครูทุกคนแล้ว\n\n" +
+      "เปิดแชท LINE ของ OA แล้วดึงหน้าจอลงเพื่อรีเฟรช ถ้ายังเห็นเมนูเก่าให้ปิดเปิดแอปใหม่",
+  );
+}
+
+main().catch((error: unknown) => {
+  console.error("ติดตั้งเมนูลัดไม่สำเร็จ:", error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+});
