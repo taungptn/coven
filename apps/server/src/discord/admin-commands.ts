@@ -1,5 +1,7 @@
 import { ThreadAutoArchiveDuration, type Message } from "discord.js";
 
+import { requireAgent } from "../agents/registry.js";
+import { addNote, listNotes } from "../db/memory.js";
 import { resolveAgentForChannel } from "../db/routes.js";
 import {
   closeProject,
@@ -78,6 +80,14 @@ export async function handleAdminCommand(
       await replyProjectStatus(message);
       return true;
 
+    case "/จด":
+      await replyRemember(message, argument);
+      return true;
+
+    case "/จำได้":
+      await replyListMemory(message);
+      return true;
+
     case "/แยก":
     case "/แยกเธรด":
       await replyNewThread(message, argument);
@@ -97,7 +107,10 @@ export async function handleAdminCommand(
           "`/ปิด` — จบโปรเจกต์ · บันทึกหยุดถูกใช้ และให้ทบทวนว่ามีอะไรควรจำถาวร\n" +
           "`/เปิด` — เปิดกล่องกลับมาใช้ต่อ\n" +
           "`/ลืม` `/ลืม ปิด` — ไม่เอาความจำถาวรของเอเจ้นท์มาใช้ในเธรดนี้\n" +
-          "`/จำ` `/จำ ปิด` — สิ่งที่เอเจ้นท์จดในเธรดนี้ข้ามขั้นรออนุมัติ\n" +
+          "`/จำ` `/จำ ปิด` — สิ่งที่เอเจ้นท์**จดเอง**ในเธรดนี้ข้ามขั้นรออนุมัติ\n\n" +
+          "**ความจำถาวร** (ติดตัวเอเจ้นท์ตลอด ใช้ได้ทั้งในห้องและในเธรด)\n" +
+          "`/จด <สิ่งที่อยากให้จำ>` — เขียนเข้าความจำเลย ไม่ต้องรออนุมัติ\n" +
+          "`/จำได้` — ดูว่าตอนนี้จำอะไรไว้บ้าง\n\n" +
           "`/ครู` — ดูว่าใครผูก LINE ไว้บ้าง\n" +
           "`/ปลด <ชื่อ-สกุล>` — ปลดบัญชี LINE ของครูคนนั้น ให้ผูกใหม่ได้",
       );
@@ -215,6 +228,82 @@ async function replyNewThread(message: Message, title: string): Promise<void> {
   await thread.send(
     `แยกเรื่อง "${name}" มาคุยที่นี่ครับ — พิมพ์ต่อได้เลย ` +
       "ผมรู้อยู่แล้วว่าเธรดนี้เรื่องอะไร ไม่ต้องเล่าซ้ำ",
+  );
+}
+
+/**
+ * จดเข้าความจำถาวรจาก Discord ตรง ๆ
+ *
+ * เดิมมีทางเดียวคือหน้า dashboard ซึ่งอยู่คนละที่กับตอนที่รู้ว่าอยากให้จำอะไร —
+ * จังหวะนั้นคือทันทีหลังแก้คำตอบที่ผิด ถ้าต้องเปิดเว็บอีกแท็บก่อนถึงจะจดได้
+ * ส่วนใหญ่ก็ไม่ได้จด แล้วรอบหน้าก็ผิดซ้ำเรื่องเดิม
+ *
+ * เจ้าของระบบพิมพ์เอง = อนุมัติในตัว (เหมือนช่อง "เพิ่มเข้าความจำ" ในหน้า dashboard)
+ * ขั้นรออนุมัติมีไว้กันของที่ **เอเจ้นท์** จดเอง ไม่ใช่กันของที่คนสั่งตรง ๆ
+ */
+async function replyRemember(message: Message, text: string): Promise<void> {
+  if (text.length === 0) {
+    await message.reply(
+      "ใช้แบบนี้ครับ: `/จด เลขโดด ๆ ในเรื่องไปราชการ = เลขที่คำสั่ง`\n" +
+        "จดเฉพาะ**วิธีทำงาน** ไม่ใช่ข้อเท็จจริงที่ฐานข้อมูลเก็บอยู่แล้ว",
+    );
+    return;
+  }
+
+  const agentId = await resolveAgentForChannel(
+    message.channel.isThread() ? message.channel.parentId : message.channel.id,
+  );
+  const agent = requireAgent(agentId);
+
+  if (!agent.memory) {
+    await message.reply(
+      `${agent.name} ยังไม่ได้เปิดความจำรายตัวครับ — เปิดได้ที่หน้า /admin/agents แท็บความจำ`,
+    );
+    return;
+  }
+
+  // หัวข้อคือประโยคแรก เนื้อคือทั้งก้อน — คนพิมพ์คำสั่งนี้กลางบทสนทนา
+  // ไม่ควรต้องคิดหัวข้อแยกให้อีกชั้นหนึ่ง
+  const head = text.split(/[\n.·—:]/)[0]?.trim() ?? text;
+  const note = await addNote({
+    agentId,
+    title: head.length > 60 ? `${head.slice(0, 59)}…` : head,
+    body: text,
+    status: "approved",
+  });
+
+  await message.reply(
+    `จำแล้วครับ — ${agent.name} จะได้อ่านข้อนี้ตั้งแต่งานถัดไป\n` +
+      `\`[${note.id.slice(0, 8)}]\` แก้หรือลบได้ที่หน้า /admin/agents แท็บความจำ`,
+  );
+}
+
+/** ดูว่าตอนนี้จำอะไรไว้บ้าง — ถามจากที่ที่ทำงานอยู่ ไม่ต้องเปิดเว็บ */
+async function replyListMemory(message: Message): Promise<void> {
+  const agentId = await resolveAgentForChannel(
+    message.channel.isThread() ? message.channel.parentId : message.channel.id,
+  );
+  const agent = requireAgent(agentId);
+  const notes = await listNotes(agentId);
+  const usable = notes.filter((note) => note.status !== "archived");
+
+  if (usable.length === 0) {
+    await message.reply(
+      `${agent.name} ยังไม่จำอะไรเลยครับ — พิมพ์ \`/จด <สิ่งที่อยากให้จำ>\` เพื่อเริ่ม`,
+    );
+    return;
+  }
+
+  const lines = usable.map((note) => {
+    const mark = note.status === "pending" ? "⏳" : note.pinned ? "📌" : "·";
+    return `${mark} \`[${note.id.slice(0, 8)}]\` ${note.title}`;
+  });
+  const waiting = usable.filter((note) => note.status === "pending").length;
+
+  await message.reply(
+    `${agent.name} จำไว้ ${usable.length} ข้อ` +
+      (waiting > 0 ? ` (⏳ รออนุมัติ ${waiting} ข้อ — อนุมัติที่หน้า /admin/agents)` : "") +
+      `\n${lines.join("\n")}`.slice(0, 1800),
   );
 }
 
