@@ -9,7 +9,11 @@ import {
   reopenProject,
   setProjectSwitch,
 } from "../db/projects.js";
-import { addTaskEvent, createTask } from "../db/repo.js";
+import {
+  addTaskEvent,
+  createTask,
+  DEFAULT_HISTORY_TURNS as HISTORY_TURNS,
+} from "../db/repo.js";
 import { enqueueTask } from "../queue/index.js";
 import {
   listLinkedAccounts,
@@ -32,27 +36,40 @@ export async function handleAdminCommand(
   const [command, ...rest] = input.split(/\s+/);
   const argument = rest.join(" ").trim();
 
+  /*
+   * คำสั่งสั้นเป็นตัวหลัก ชื่อเต็มเก็บไว้เป็นชื่อพ้อง
+   *
+   * คำสั่งพวกนี้พิมพ์บนมือถือกลางวันทำงาน ความยาวคือค่าใช้จ่ายจริงของมัน —
+   * แต่ของเดิมยังใช้ได้ เพราะการทำให้สิ่งที่เคยพิมพ์ได้กลายเป็นพิมพ์ไม่ได้
+   * แย่กว่าการมีชื่อพ้องเพิ่มมาสองสามบรรทัด
+   */
   switch (command) {
+    case "/ครู":
     case "/รายชื่อผูกบัญชี":
       await replyLinkedAccounts(message);
       return true;
 
+    case "/ปลด":
     case "/ยกเลิกผูกบัญชี":
       await replyUnlink(message, argument);
       return true;
 
+    case "/ปิด":
     case "/ปิดกล่อง":
       await replyCloseProject(message);
       return true;
 
+    case "/เปิด":
     case "/เปิดกล่อง":
       await replyReopenProject(message);
       return true;
 
+    case "/ลืม":
     case "/ลืมความรู้เดิม":
       await replySwitch(message, "ignoreKnowledge", argument);
       return true;
 
+    case "/จำ":
     case "/จำไว้เลย":
       await replySwitch(message, "autoApprove", argument);
       return true;
@@ -61,22 +78,28 @@ export async function handleAdminCommand(
       await replyProjectStatus(message);
       return true;
 
+    case "/แยก":
     case "/แยกเธรด":
       await replyNewThread(message, argument);
       return true;
 
+    case "/ช่วย":
     case "/ช่วยเหลือ":
       await message.reply(
-        "คำสั่งผู้ดูแลระบบ\n" +
-          "`/รายชื่อผูกบัญชี` — ดูว่าใครผูก LINE ไว้บ้าง\n" +
-          "`/ยกเลิกผูกบัญชี <ชื่อ-สกุล>` — ปลดบัญชี LINE ของครูคนนั้น ให้ผูกใหม่ได้\n\n" +
-          "**โปรเจกต์ (ที่ที่พิมพ์อยู่ = หนึ่งกล่อง — ห้องก็นับ เธรดก็นับ)**\n" +
-          "`/กล่อง` — ดูสถานะกล่องและบันทึกที่มีอยู่\n" +
-          "`/แยกเธรด <ชื่อเรื่อง>` — แตกเธรดใหม่ไว้คุยเรื่องนั้นแยก ไม่ปนกับห้อง\n" +
-          "`/ปิดกล่อง` — จบโปรเจกต์ · บันทึกหยุดถูกแนบ และให้เอเจ้นท์เสนอว่ามีอะไรควรจำถาวร\n" +
-          "`/เปิดกล่อง` — เปิดกลับมาใช้ต่อ\n" +
-          "`/ลืมความรู้เดิม เปิด|ปิด` — ไม่เอาความจำถาวรของเอเจ้นท์มาใช้ในกล่องนี้\n" +
-          "`/จำไว้เลย เปิด|ปิด` — สิ่งที่เอเจ้นท์จดในกล่องนี้ข้ามขั้นรออนุมัติ",
+        "**ห้องนี้ = แชท** พิมพ์ถามได้เลย โฟ้ดโฟ้ดจำย้อนหลัง " +
+          `${HISTORY_TURNS} ตาสนทนา ของเก่ากว่านั้นหลุดไปเอง\n` +
+          "**เธรด = โปรเจกต์** จำเท่ากัน **บวก** บันทึกที่เอเจ้นท์จดไว้ ซึ่งไม่หลุดจนกว่าจะ `/ปิด`\n" +
+          "คำตอบมาเป็น reply ใต้ข้อความที่สั่ง จึงตามได้ว่าอันไหนตอบเรื่องไหน " +
+          "แม้จะสั่งค้างไว้หลายเรื่องพร้อมกัน\n\n" +
+          "**คำสั่ง**\n" +
+          "`/แยก <ชื่อเรื่อง>` — แตกเธรดไว้ทำเป็นโปรเจกต์\n" +
+          "`/กล่อง` — ดูว่าเธรดนี้จำอะไรไว้บ้าง\n" +
+          "`/ปิด` — จบโปรเจกต์ · บันทึกหยุดถูกใช้ และให้ทบทวนว่ามีอะไรควรจำถาวร\n" +
+          "`/เปิด` — เปิดกล่องกลับมาใช้ต่อ\n" +
+          "`/ลืม` `/ลืม ปิด` — ไม่เอาความจำถาวรของเอเจ้นท์มาใช้ในเธรดนี้\n" +
+          "`/จำ` `/จำ ปิด` — สิ่งที่เอเจ้นท์จดในเธรดนี้ข้ามขั้นรออนุมัติ\n" +
+          "`/ครู` — ดูว่าใครผูก LINE ไว้บ้าง\n" +
+          "`/ปลด <ชื่อ-สกุล>` — ปลดบัญชี LINE ของครูคนนั้น ให้ผูกใหม่ได้",
       );
       return true;
 
@@ -145,24 +168,21 @@ async function replyUnlink(message: Message, name: string): Promise<void> {
 }
 
 /**
- * ที่ที่คำสั่งถูกพิมพ์ = กล่องที่กำลังพูดถึง
+ * กล่องคือเธรด — ไม่ใช่ห้อง
  *
- * ต้องตรงกับ sourceRef ที่ handlers.ts ใช้เป๊ะ ๆ ไม่งั้น `/ปิดกล่อง` จะไปปิดกล่อง
- * ที่ไม่ใช่กล่องของบทสนทนาตรงหน้า ซึ่งเงียบสนิทจนกว่าจะสังเกตว่าโน้ตยังถูกแนบอยู่
+ * ห้องเป็นที่คุยสั้น ๆ จำแค่ประวัติล่าสุดที่หลุดไปเองเรื่อย ๆ ส่วนโปรเจกต์คือของ
+ * ที่ต้องสะสมบันทึกและมีวันจบ ซึ่งตรงกับเธรดพอดีอยู่แล้ว การให้ห้องมีกล่องด้วย
+ * เท่ากับมีสองอย่างที่ทำเรื่องเดียวกัน แล้วต้องอธิบายทุกครั้งว่าต่างกันตรงไหน
  *
- * เดิมรับเฉพาะเธรด เพราะห้องเคยเป็นแค่ที่เปิดงานใหม่ ตอนนี้ห้องเป็นบทสนทนาเต็มตัว
- * จึงมีกล่องของตัวเองได้เหมือนกัน
+ * คืน undefined เมื่อไม่ได้อยู่ในเธรด — ผู้เรียกต้องบอกทางออกให้ผู้ใช้ (`/แยก`)
  */
-function boxOf(message: Message): string {
-  return message.channel.id;
+function boxOf(message: Message): string | undefined {
+  return message.channel.isThread() ? message.channel.id : undefined;
 }
 
-/** ชื่อที่เอาไว้เรียกกล่องในหน้า dashboard — ห้องใช้ #ชื่อห้อง เธรดใช้ชื่อเธรด */
-function boxTitle(message: Message): string | null {
-  const channel = message.channel;
-  if (channel.isThread()) return channel.name;
-  return "name" in channel && channel.name ? `#${channel.name}` : null;
-}
+const NOT_A_BOX =
+  "ห้องนี้เป็นแค่แชทครับ จำย้อนหลังได้ระยะหนึ่งแล้วของเก่าหลุดไปเอง\n" +
+  "อยากได้กล่องที่สะสมบันทึกและปิดได้ ให้พิมพ์ `/แยก <ชื่อเรื่อง>` แตกเธรดก่อน";
 
 /**
  * แตกเธรดใหม่จากข้อความคำสั่ง — ทางออกสำหรับตอนที่ไม่อยากให้เรื่องปนกับห้อง
@@ -192,9 +212,13 @@ async function replyNewThread(message: Message, title: string): Promise<void> {
 
 async function replyProjectStatus(message: Message): Promise<void> {
   const ref = boxOf(message);
+  if (!ref) {
+    await message.reply(NOT_A_BOX);
+    return;
+  }
   const project = await getProject(ref);
   if (!project) {
-    await message.reply("ตรงนี้ยังไม่มีกล่อง (จะสร้างเองเมื่อมีบันทึกหรือตั้งสวิตช์ครั้งแรก)");
+    await message.reply("เธรดนี้ยังไม่มีกล่อง (จะสร้างเองเมื่อพิมพ์คุยครั้งแรก)");
     return;
   }
   const notes = await listProjectNotes(ref);
@@ -217,7 +241,11 @@ async function replyProjectStatus(message: Message): Promise<void> {
  */
 async function replyCloseProject(message: Message): Promise<void> {
   const ref = boxOf(message);
-  await ensureProject(ref, boxTitle(message));
+  if (!ref) {
+    await message.reply(NOT_A_BOX);
+    return;
+  }
+  await ensureProject(ref, message.channel.isThread() ? message.channel.name : null);
   const closed = await closeProject(ref);
   const notes = await listProjectNotes(ref);
 
@@ -264,11 +292,16 @@ async function replyCloseProject(message: Message): Promise<void> {
 }
 
 async function replyReopenProject(message: Message): Promise<void> {
-  const opened = await reopenProject(boxOf(message));
+  const ref = boxOf(message);
+  if (!ref) {
+    await message.reply(NOT_A_BOX);
+    return;
+  }
+  const opened = await reopenProject(ref);
   await message.reply(
     opened
       ? "เปิดกล่องกลับมาแล้วครับ บันทึกในกล่องถูกแนบเหมือนเดิม"
-      : "ตรงนี้ยังไม่เคยมีกล่องครับ",
+      : "เธรดนี้ยังไม่เคยมีกล่องครับ",
   );
 }
 
@@ -278,6 +311,10 @@ async function replySwitch(
   argument: string,
 ): Promise<void> {
   const ref = boxOf(message);
+  if (!ref) {
+    await message.reply(NOT_A_BOX);
+    return;
+  }
   // ไม่ระบุ = เปิด (คนพิมพ์คำสั่งนี้มักตั้งใจจะเปิด) ปิดต้องพิมพ์ว่า "ปิด"
   const on = !/^(ปิด|off|no)$/i.test(argument.trim());
   const project = await setProjectSwitch(ref, { [field]: on });

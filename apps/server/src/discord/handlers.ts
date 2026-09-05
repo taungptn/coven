@@ -1,6 +1,7 @@
 import type { Message } from "discord.js";
 
 import { config } from "../config.js";
+import { ensureProject } from "../db/projects.js";
 import { addTaskEvent, addTaskFile, createTask } from "../db/repo.js";
 import { listenChannels, resolveAgentForChannel } from "../db/routes.js";
 import { enqueueTask } from "../queue/index.js";
@@ -56,12 +57,18 @@ export async function handleDiscordMessage(message: Message): Promise<void> {
   let routeChannelId: string;
 
   if (channel.isThread()) {
-    // คุยต่อใน thread เดิม — task ใหม่จะได้ context ของ thread นี้ไปด้วย
     if (!channel.parentId || !acceptedChannels.has(channel.parentId)) return;
     sourceRef = channel.id;
     routeChannelId = channel.parentId;
+    /*
+     * เธรด = โปรเจกต์ กล่องจึงเกิดเองตั้งแต่ข้อความแรก ไม่ต้องสั่งเปิด
+     *
+     * การมีแถวกล่องอยู่จริงคือสิ่งที่แยก "เธรด" ออกจาก "ห้อง" ให้ทั้งระบบเห็น —
+     * เครื่องมือจดบันทึกและคำสั่งกล่องดูที่แถวนี้ ไม่ต้องส่งต่อกันว่าตอนนี้อยู่ที่ไหน
+     */
+    await ensureProject(sourceRef, channel.name);
   } else if (acceptedChannels.has(channel.id)) {
-    // คุยในห้องได้เลย ห้องเป็นบทสนทนาต่อเนื่องของตัวเอง
+    // ห้อง = แชท มีแค่ประวัติล่าสุด ไม่มีกล่องสะสม (อยากได้กล่องให้แยกเธรด)
     sourceRef = channel.id;
     routeChannelId = channel.id;
   } else {
@@ -76,6 +83,8 @@ export async function handleDiscordMessage(message: Message): Promise<void> {
   const task = await createTask({
     source: "discord",
     sourceRef,
+    // ตอบกลับใต้ข้อความนี้ ไม่ใช่ตอบลอย ๆ — ในห้องมีหลายเรื่องค้างพร้อมกันได้
+    sourceMessageId: message.id,
     agentId,
     input: input.length > 0 ? input : DEFAULT_PROMPT_WITH_FILES,
   });

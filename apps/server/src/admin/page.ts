@@ -299,7 +299,7 @@ export const ADMIN_HTML = String.raw`<!doctype html>
     /* จอแคบ nav ตกบรรทัด header จึงสูงไม่แน่นอน — เดาความสูงผิดแล้วแถบแท็บจะลอยผิดที่ */
     .agtabs { position: static; }
     .crew-row { grid-template-columns: 32px 1fr; gap: 8px; padding: 8px 9px; }
-    .crew-row .gear { width: 23px; height: 23px; font-size: 12px; top: 2px; left: 2px; }
+    .crew-row .gear { font-size: 19px; padding: 5px 6px; top: 1px; right: 2px; }
     .crew-row .pic { width: 32px; height: 32px; border-radius: 9px; }
     .crew-row .pic img { width: 28px; height: 28px; }
     .agid { grid-template-columns: 1fr; }
@@ -332,17 +332,16 @@ export const ADMIN_HTML = String.raw`<!doctype html>
     align-items: center; padding: 10px 13px; border-bottom: 1px solid #f3ebdd;
     position: relative; }
   /*
-   * ปุ่มเกียร์เกาะมุมบนซ้ายของรูป และเห็นตลอดเวลา
+   * ปุ่มเกียร์เกาะมุมบนขวาของแถว เป็นตัวสัญลักษณ์เปล่า ๆ ไม่มีกรอบ
    *
-   * เดิมอยู่ขวาสุดและจางจนกว่าจะเอาเมาส์ไปชี้ ซึ่งบนมือถือไม่มี hover จึงเท่ากับ
+   * เดิมจางจนกว่าจะเอาเมาส์ไปชี้ ซึ่งบนมือถือไม่มี hover จึงเท่ากับ
    * "ทางเข้าเดียวของหน้าตั้งค่า มองไม่เห็นด้วยตา" — ต้องรู้อยู่แล้วว่ามีถึงจะกดถูก
+   * พื้นที่กดยังกว้างกว่าตัวสัญลักษณ์ (padding) เพื่อให้นิ้วโดนง่ายบนมือถือ
    */
-  .crew-row .gear { position: absolute; top: 4px; left: 4px; z-index: 2;
-    border: 1px solid var(--edge); background: var(--panel); color: var(--warm);
-    cursor: pointer; font-size: 14px; width: 26px; height: 26px; padding: 0;
-    border-radius: 50%; line-height: 1; display: grid; place-items: center;
-    box-shadow: 0 1px 3px rgba(0,0,0,.12); }
-  .crew-row .gear:hover { background: var(--sun); color: var(--ink); }
+  .crew-row .gear { position: absolute; top: 2px; right: 4px; z-index: 2;
+    border: 0; background: none; color: var(--dim); cursor: pointer;
+    font-size: 21px; line-height: 1; padding: 6px 8px; border-radius: 8px; }
+  .crew-row .gear:hover { color: var(--warm); background: var(--sun); }
   .crew-row:last-child { border-bottom: 0; }
   .crew-row .pic { width: 40px; height: 40px; border-radius: 11px;
     background: var(--sun); display: grid; place-items: center; overflow: hidden; }

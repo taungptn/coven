@@ -24,6 +24,7 @@ function fakeTask(agentId: string): TaskRow {
     id: "00000000-0000-0000-0000-000000000000",
     source: "line",
     sourceRef: "line:Udev",
+    sourceMessageId: null,
     parentTaskId: null,
     rootTaskId: "00000000-0000-0000-0000-000000000000",
     stage: null,

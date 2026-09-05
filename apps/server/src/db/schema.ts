@@ -24,6 +24,11 @@ export const tasks = pgTable(
     source: text("source").notNull(),
     /** อ้างอิงต้นทาง เช่น discord channel/thread id */
     sourceRef: text("source_ref"),
+    /**
+     * ข้อความต้นทางที่ทำให้เกิดงานนี้ (Discord message id)
+     * ใช้ตอบกลับแบบ reply ใต้คำถามเดิม ให้ตามเรื่องได้แม้มีหลายงานค้างพร้อมกัน
+     */
+    sourceMessageId: text("source_message_id"),
     /** task ก่อนหน้าในบทสนทนาเดียวกัน ใช้ต่อ context */
     parentTaskId: uuid("parent_task_id"),
     /**

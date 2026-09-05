@@ -58,6 +58,8 @@ export function makeDelegate(ctx: ToolContext) {
       const child = await createTask({
         source: ctx.task.source as TaskSource,
         sourceRef: ctx.task.sourceRef,
+        // คำตอบของผู้เชี่ยวชาญต้องไปโผล่ใต้คำถามเดิมของผู้ใช้ ไม่ใช่ลอยอยู่คนละที่
+        sourceMessageId: ctx.task.sourceMessageId,
         parentTaskId: ctx.task.id,
         agentId: target.id,
         input: input.brief,

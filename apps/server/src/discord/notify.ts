@@ -34,20 +34,38 @@ function speakerLabel(agentId: string): string {
   return `**${getAgent(agentId)?.name ?? agentId}**`;
 }
 
+/**
+ * ตอบใต้ข้อความที่สั่งงาน ไม่ใช่ตอบลอย ๆ ในห้อง
+ *
+ * ในห้องเดียวมีหลายเรื่องค้างพร้อมกันได้ และงานที่ส่งต่อให้ผู้เชี่ยวชาญกลับมาช้ากว่า
+ * งานที่ตอบเองเสมอ — ถ้าตอบลอย ๆ ลำดับข้อความจะไม่ตรงกับลำดับคำถาม
+ * reply ของ Discord ผูกคำตอบกับคำถามให้เห็นด้วยตา จึงตามเรื่องได้โดยไม่ต้องแตกเธรด
+ *
+ * failIfNotExists: false — ข้อความต้นทางถูกลบทิ้งได้ ไม่ควรทำให้คำตอบหายตามไปด้วย
+ */
+function replyTo(messageId: string | null | undefined) {
+  return messageId
+    ? { reply: { messageReference: messageId, failIfNotExists: false } }
+    : {};
+}
+
 /** ส่งข้อความ ถ้ายาวเกินลิมิตให้แนบเป็นไฟล์ .md แทน */
 async function sendResult(
   channelId: string,
   text: string,
   filenameBase: string,
   extraFiles: AttachmentBuilder[] = [],
+  replyToId?: string | null,
 ): Promise<void> {
   const channel = await fetchSendableChannel(channelId);
   if (!channel) return;
 
   if (text.length <= DISCORD_MESSAGE_LIMIT) {
-    await channel.send(
-      extraFiles.length > 0 ? { content: text, files: extraFiles } : text,
-    );
+    await channel.send({
+      content: text,
+      ...(extraFiles.length > 0 ? { files: extraFiles } : {}),
+      ...replyTo(replyToId),
+    });
     return;
   }
 
@@ -58,6 +76,7 @@ async function sendResult(
   await channel.send({
     content: preview,
     files: [attachment, ...extraFiles],
+    ...replyTo(replyToId),
   });
 }
 
@@ -80,6 +99,7 @@ export async function notifyTaskFinished(
       `${speakerLabel(task.agentId)}\n${task.result}`,
       `task-${task.id.slice(0, 8)}`,
       attachments,
+      task.sourceMessageId,
     );
   }
 
@@ -103,9 +123,10 @@ export async function notifyTaskFailed(
 
   if (task?.source === "discord" && task.sourceRef) {
     const channel = await fetchSendableChannel(task.sourceRef);
-    await channel?.send(
-      `⚠️ ${speakerLabel(task.agentId)} ทำงานไม่สำเร็จ: ${message.slice(0, 1800)}`,
-    );
+    await channel?.send({
+      content: `⚠️ ${speakerLabel(task.agentId)} ทำงานไม่สำเร็จ: ${message.slice(0, 1800)}`,
+      ...replyTo(task.sourceMessageId),
+    });
   }
 
   const alerts = await fetchSendableChannel(config.discord.channels.alerts);

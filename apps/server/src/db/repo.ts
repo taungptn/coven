@@ -25,6 +25,8 @@ import {
 export interface CreateTaskArgs {
   source: TaskSource;
   sourceRef?: string | null;
+  /** ข้อความต้นทางใน Discord — ใช้ตอบกลับใต้คำถามเดิม */
+  sourceMessageId?: string | null;
   parentTaskId?: string | null;
   agentId: string;
   input: string;
@@ -51,6 +53,7 @@ export async function createTask(args: CreateTaskArgs): Promise<TaskRow> {
     .values({
       source: args.source,
       sourceRef: args.sourceRef ?? null,
+      sourceMessageId: args.sourceMessageId ?? null,
       parentTaskId: args.parentTaskId ?? null,
       rootTaskId,
       stage: args.stage ?? null,
@@ -327,10 +330,13 @@ export async function recordUsage(args: RecordUsageArgs): Promise<void> {
  * จะมีคำพูดของตัวอื่นปนมาในนามของตัวเอง กลายเป็นจำสิ่งที่ตัวเองไม่เคยพูด
  * ของที่ตั้งใจให้เห็นร่วมกันมีที่ของมันอยู่แล้วคือกระดานงาน
  */
+/** ค่าเริ่มต้นของ "จำย้อนหลังกี่ตาสนทนา" — แก้รายตัวได้ที่ historyLimit ในหน้าจัดการ */
+export const DEFAULT_HISTORY_TURNS = 10;
+
 export async function getConversationHistory(
   sourceRef: string,
   excludeTaskId: string,
-  limit = 10,
+  limit = DEFAULT_HISTORY_TURNS,
   agentId?: string,
 ): Promise<Array<{ input: string; result: string }>> {
   const rows = await db

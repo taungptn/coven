@@ -64,6 +64,7 @@ import {
 import { projects } from "../db/schema.js";
 import { ensureTestStaff, removeTestStaff } from "./fixtures.js";
 import { buildToolsForAgent } from "../tools/registry.js";
+import { makeWriteBoardNote } from "../tools/impl/write-board-note.js";
 
 const results: Array<{ name: string; ok: boolean; detail: string }> = [];
 const expect = (name: string, ok: boolean, detail: string): void => {
@@ -71,6 +72,7 @@ const expect = (name: string, ok: boolean, detail: string): void => {
 };
 
 const THREAD = `test-thread-${Date.now()}`;
+/** ห้อง — ใช้ทั้งทดสอบเส้นทาง และทดสอบว่าห้องไม่มีกล่องโปรเจกต์ (ต่างจาก THREAD ตรงนั้น) */
 const ROOM = `test-room-${Date.now()}`;
 
 async function main(): Promise<void> {
@@ -395,6 +397,53 @@ async function main(): Promise<void> {
     closed?.status === "closed" && (await listProjectNotes(THREAD)).length === 1,
     "ยังอยู่ครบ",
   );
+
+  /*
+   * ── ห้องแชทไม่ใช่โปรเจกต์ ──────────────────────────────────────
+   *
+   * ห้องมีแต่ประวัติล่าสุดที่หลุดไปเองเรื่อย ๆ ถ้าจดบันทึกโปรเจกต์ลงห้องได้
+   * โน้ตจะพอกไปไม่มีที่สิ้นสุด เพราะไม่มีจังหวะไหนที่คนจะพิมพ์ /ปิด ให้ห้องแชทตัวเอง
+   * ตัวแยกคือ "มีแถวกล่องอยู่ไหม" ซึ่ง handlers.ts สร้างให้เฉพาะตอนอยู่ในเธรด
+   */
+  const roomTask = await createTask({
+    source: "discord",
+    sourceRef: ROOM,
+    agentId: "fodfod",
+    input: "ทดสอบจดบันทึกจากห้องแชท",
+  });
+  /*
+   * เรียกตัวเครื่องมือตรง ๆ ไม่ผ่าน registry — ที่ตรวจคือความหมายของ scope ไม่ใช่สิทธิ์
+   * พารามิเตอร์ตัวที่สองเป็นบริบทของ SDK ที่ tool นี้ไม่ได้ใช้ จึงส่งของหลอกไป
+   */
+  const noRunCtx = {} as Parameters<
+    ReturnType<typeof makeWriteBoardNote>["run"]
+  >[1];
+  const noteTool = makeWriteBoardNote({
+    task: roomTask,
+    onToolCall: () => undefined,
+  });
+  const inRoom = String(
+    await noteTool.run({ title: "ทดสอบ", body: "ทดสอบ", scope: "โปรเจกต์" }, noRunCtx),
+  );
+  expect(
+    "จดบันทึกโปรเจกต์จากห้องแชทไม่ได้ และบอกทางออกให้",
+    inRoom.includes("ห้องแชท") && inRoom.includes("/แยก"),
+    inRoom.slice(0, 80),
+  );
+
+  const inThreadTool = makeWriteBoardNote({
+    task: { ...roomTask, sourceRef: THREAD },
+    onToolCall: () => undefined,
+  });
+  const inClosed = String(
+    await inThreadTool.run({ title: "ทดสอบ", body: "ทดสอบ", scope: "โปรเจกต์" }, noRunCtx),
+  );
+  expect(
+    "เธรดที่ปิดกล่องแล้ว จดเพิ่มไม่ได้ (คนละข้อความกับห้องแชท)",
+    inClosed.includes("ปิดไปแล้ว"),
+    inClosed.slice(0, 80),
+  );
+  await deleteTask(roomTask.id);
 
   // ── ที่อยู่ของไฟล์ผลงาน ─────────────────────────────────────────
   await storeOutputFile(parent.id, "ร่างสคริปต์.md", "# ทดสอบ");
