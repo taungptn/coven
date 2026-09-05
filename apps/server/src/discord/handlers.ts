@@ -1,4 +1,4 @@
-import { ThreadAutoArchiveDuration, type Message } from "discord.js";
+import type { Message } from "discord.js";
 
 import { config } from "../config.js";
 import { addTaskEvent, addTaskFile, createTask } from "../db/repo.js";
@@ -12,17 +12,20 @@ const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
 const DEFAULT_PROMPT_WITH_FILES = "ช่วยดูไฟล์ที่แนบมาให้หน่อย";
 
-function makeThreadName(input: string): string {
-  const cleaned = input.replace(/\s+/g, " ").trim();
-  if (cleaned.length === 0) return "งานใหม่";
-  return cleaned.length > 90 ? `${cleaned.slice(0, 89)}…` : cleaned;
-}
-
 /**
  * รับข้อความจาก Discord แล้วแปลงเป็น task
  *
  * ขอบเขต: ตอบเฉพาะเจ้าของระบบ และเฉพาะในห้อง #fodfod หรือ thread ที่แตกจากห้องนั้น
  * ข้อความอื่นทั้งหมดถูกเมิน — bot ไม่ยุ่งกับห้องแจ้งเตือนของตัวเอง
+ *
+ * **ที่ที่พิมพ์ = บทสนทนาหนึ่งอัน** ห้องก็คือบทสนทนาหนึ่ง เธรดก็คือบทสนทนาหนึ่ง
+ *
+ * เดิมทุกข้อความในห้องแตกเธรดใหม่ให้อัตโนมัติ ผลคือถามต่อในห้องไม่ได้เลย —
+ * แต่ละข้อความกลายเป็นบทสนทนาคนละอัน จึงไม่มีประวัติต่อกัน ต้องเข้าไปพิมพ์ในเธรด
+ * ทุกครั้งถึงจะคุยโต้ตอบได้ ซึ่งเป็นการบังคับให้ย้ายที่พิมพ์เพื่อแลกกับความจำ
+ *
+ * ตอนนี้ห้องเก็บประวัติของตัวเองเหมือนเธรด อยากแยกเรื่องค่อยแตกเธรดเอง
+ * (แตกจาก Discord โดยตรง หรือสั่ง `/แยกเธรด`) — จ่ายค่าแยกเมื่อต้องการแยกจริง ๆ
  */
 export async function handleDiscordMessage(message: Message): Promise<void> {
   if (!config.discord.enabled) return;
@@ -58,12 +61,8 @@ export async function handleDiscordMessage(message: Message): Promise<void> {
     sourceRef = channel.id;
     routeChannelId = channel.parentId;
   } else if (acceptedChannels.has(channel.id)) {
-    const input = message.content.trim();
-    const thread = await message.startThread({
-      name: makeThreadName(input || DEFAULT_PROMPT_WITH_FILES),
-      autoArchiveDuration: ThreadAutoArchiveDuration.OneDay,
-    });
-    sourceRef = thread.id;
+    // คุยในห้องได้เลย ห้องเป็นบทสนทนาต่อเนื่องของตัวเอง
+    sourceRef = channel.id;
     routeChannelId = channel.id;
   } else {
     return;

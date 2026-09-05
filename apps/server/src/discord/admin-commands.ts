@@ -1,4 +1,4 @@
-import type { Message } from "discord.js";
+import { ThreadAutoArchiveDuration, type Message } from "discord.js";
 
 import { resolveAgentForChannel } from "../db/routes.js";
 import {
@@ -61,13 +61,18 @@ export async function handleAdminCommand(
       await replyProjectStatus(message);
       return true;
 
+    case "/แยกเธรด":
+      await replyNewThread(message, argument);
+      return true;
+
     case "/ช่วยเหลือ":
       await message.reply(
         "คำสั่งผู้ดูแลระบบ\n" +
           "`/รายชื่อผูกบัญชี` — ดูว่าใครผูก LINE ไว้บ้าง\n" +
           "`/ยกเลิกผูกบัญชี <ชื่อ-สกุล>` — ปลดบัญชี LINE ของครูคนนั้น ให้ผูกใหม่ได้\n\n" +
-          "**โปรเจกต์ (เธรดนี้ = หนึ่งกล่อง)**\n" +
+          "**โปรเจกต์ (ที่ที่พิมพ์อยู่ = หนึ่งกล่อง — ห้องก็นับ เธรดก็นับ)**\n" +
           "`/กล่อง` — ดูสถานะกล่องและบันทึกที่มีอยู่\n" +
+          "`/แยกเธรด <ชื่อเรื่อง>` — แตกเธรดใหม่ไว้คุยเรื่องนั้นแยก ไม่ปนกับห้อง\n" +
           "`/ปิดกล่อง` — จบโปรเจกต์ · บันทึกหยุดถูกแนบ และให้เอเจ้นท์เสนอว่ามีอะไรควรจำถาวร\n" +
           "`/เปิดกล่อง` — เปิดกลับมาใช้ต่อ\n" +
           "`/ลืมความรู้เดิม เปิด|ปิด` — ไม่เอาความจำถาวรของเอเจ้นท์มาใช้ในกล่องนี้\n" +
@@ -140,24 +145,56 @@ async function replyUnlink(message: Message, name: string): Promise<void> {
 }
 
 /**
- * เธรดที่คำสั่งถูกพิมพ์ = กล่องที่กำลังพูดถึง
+ * ที่ที่คำสั่งถูกพิมพ์ = กล่องที่กำลังพูดถึง
  *
- * คำสั่งเรื่องกล่องใช้ได้เฉพาะในเธรด เพราะกล่องผูกกับเธรด ไม่ใช่กับห้อง —
- * ห้องแม่เป็นที่เปิดงานใหม่ ไม่ใช่ที่ที่งานสะสมบริบทไว้
+ * ต้องตรงกับ sourceRef ที่ handlers.ts ใช้เป๊ะ ๆ ไม่งั้น `/ปิดกล่อง` จะไปปิดกล่อง
+ * ที่ไม่ใช่กล่องของบทสนทนาตรงหน้า ซึ่งเงียบสนิทจนกว่าจะสังเกตว่าโน้ตยังถูกแนบอยู่
+ *
+ * เดิมรับเฉพาะเธรด เพราะห้องเคยเป็นแค่ที่เปิดงานใหม่ ตอนนี้ห้องเป็นบทสนทนาเต็มตัว
+ * จึงมีกล่องของตัวเองได้เหมือนกัน
  */
-function threadOf(message: Message): string | undefined {
-  return message.channel.isThread() ? message.channel.id : undefined;
+function boxOf(message: Message): string {
+  return message.channel.id;
+}
+
+/** ชื่อที่เอาไว้เรียกกล่องในหน้า dashboard — ห้องใช้ #ชื่อห้อง เธรดใช้ชื่อเธรด */
+function boxTitle(message: Message): string | null {
+  const channel = message.channel;
+  if (channel.isThread()) return channel.name;
+  return "name" in channel && channel.name ? `#${channel.name}` : null;
+}
+
+/**
+ * แตกเธรดใหม่จากข้อความคำสั่ง — ทางออกสำหรับตอนที่ไม่อยากให้เรื่องปนกับห้อง
+ *
+ * มีไว้เพราะเลิกแตกเธรดอัตโนมัติแล้ว การแยกจึงต้องเป็นสิ่งที่ "สั่งเมื่อต้องการ"
+ * ไม่ใช่สิ่งที่เกิดขึ้นเองทุกครั้งแล้วต้องทนอยู่กับมัน
+ */
+async function replyNewThread(message: Message, title: string): Promise<void> {
+  if (message.channel.isThread()) {
+    await message.reply("อยู่ในเธรดอยู่แล้วครับ — เธรดนี้แยกจากห้องเรียบร้อย");
+    return;
+  }
+  // startThread ต้องการ guild — DM ไม่มีเธรดให้แตกอยู่แล้ว
+  if (!message.inGuild()) {
+    await message.reply("ที่นี่แตกเธรดไม่ได้ครับ");
+    return;
+  }
+  const name = title.trim() || "คุยแยก";
+  const thread = await message.startThread({
+    name: name.length > 90 ? `${name.slice(0, 89)}…` : name,
+    autoArchiveDuration: ThreadAutoArchiveDuration.OneDay,
+  });
+  await thread.send(
+    "แยกเรื่องมาคุยที่นี่ครับ — เธรดนี้มีประวัติกับกล่องของตัวเอง ไม่ปนกับในห้อง",
+  );
 }
 
 async function replyProjectStatus(message: Message): Promise<void> {
-  const ref = threadOf(message);
-  if (!ref) {
-    await message.reply("คำสั่งเรื่องกล่องใช้ในเธรดครับ — หนึ่งเธรดคือหนึ่งโปรเจกต์");
-    return;
-  }
+  const ref = boxOf(message);
   const project = await getProject(ref);
   if (!project) {
-    await message.reply("เธรดนี้ยังไม่มีกล่อง (จะสร้างเองเมื่อมีบันทึกหรือตั้งสวิตช์ครั้งแรก)");
+    await message.reply("ตรงนี้ยังไม่มีกล่อง (จะสร้างเองเมื่อมีบันทึกหรือตั้งสวิตช์ครั้งแรก)");
     return;
   }
   const notes = await listProjectNotes(ref);
@@ -179,13 +216,8 @@ async function replyProjectStatus(message: Message): Promise<void> {
  * (ถามทุกครั้งที่จบงานย่อยคือการจ่ายค่าโมเดลให้คำถามที่ตอบไม่ได้)
  */
 async function replyCloseProject(message: Message): Promise<void> {
-  const ref = threadOf(message);
-  if (!ref) {
-    await message.reply("คำสั่งเรื่องกล่องใช้ในเธรดครับ — หนึ่งเธรดคือหนึ่งโปรเจกต์");
-    return;
-  }
-
-  await ensureProject(ref, message.channel.isThread() ? message.channel.name : null);
+  const ref = boxOf(message);
+  await ensureProject(ref, boxTitle(message));
   const closed = await closeProject(ref);
   const notes = await listProjectNotes(ref);
 
@@ -203,7 +235,9 @@ async function replyCloseProject(message: Message): Promise<void> {
 
   // ให้เอเจ้นท์เจ้าของห้องเป็นคนทบทวน (ตามตารางเส้นทาง)
   const agentId = await resolveAgentForChannel(
-    message.channel.isThread() ? message.channel.parentId : message.channel.id,
+    message.channel.isThread()
+      ? message.channel.parentId
+      : message.channel.id,
   );
   const task = await createTask({
     source: "discord",
@@ -230,16 +264,11 @@ async function replyCloseProject(message: Message): Promise<void> {
 }
 
 async function replyReopenProject(message: Message): Promise<void> {
-  const ref = threadOf(message);
-  if (!ref) {
-    await message.reply("คำสั่งเรื่องกล่องใช้ในเธรดครับ");
-    return;
-  }
-  const opened = await reopenProject(ref);
+  const opened = await reopenProject(boxOf(message));
   await message.reply(
     opened
       ? "เปิดกล่องกลับมาแล้วครับ บันทึกในกล่องถูกแนบเหมือนเดิม"
-      : "เธรดนี้ยังไม่เคยมีกล่องครับ",
+      : "ตรงนี้ยังไม่เคยมีกล่องครับ",
   );
 }
 
@@ -248,11 +277,7 @@ async function replySwitch(
   field: "ignoreKnowledge" | "autoApprove",
   argument: string,
 ): Promise<void> {
-  const ref = threadOf(message);
-  if (!ref) {
-    await message.reply("คำสั่งเรื่องกล่องใช้ในเธรดครับ");
-    return;
-  }
+  const ref = boxOf(message);
   // ไม่ระบุ = เปิด (คนพิมพ์คำสั่งนี้มักตั้งใจจะเปิด) ปิดต้องพิมพ์ว่า "ปิด"
   const on = !/^(ปิด|off|no)$/i.test(argument.trim());
   const project = await setProjectSwitch(ref, { [field]: on });

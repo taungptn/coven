@@ -18,6 +18,8 @@ export const ADMIN_HTML = String.raw`<!doctype html>
     --bg: #f3efe6; --card: #fffdf9; --line: #e4ded1; --ink: #2a251e;
     --muted: #6f675b; --brand: #c9600f; --accent: #f9871a;
     --danger: #b3402c; --ok: #3f7a4e;
+    /* ความสูงของ header ที่ sticky — ของอื่นที่ sticky ต้องเว้นระยะนี้ */
+    --headh: 56px;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
@@ -103,15 +105,37 @@ export const ADMIN_HTML = String.raw`<!doctype html>
   .agcard .pic, .aghead .pic { width: 44px; height: 44px; border-radius: 12px; background: #efe6d6;
     display: flex; align-items: center; justify-content: center; overflow: hidden; font-weight: 650; }
   .agcard .pic img, .aghead .pic img { width: 40px; height: 40px; object-fit: contain; }
+  .agid-pic .pic { width: 84px; height: 84px; border-radius: 18px; background: #efe6d6;
+    display: flex; align-items: center; justify-content: center; overflow: hidden; font-weight: 650; }
+  .agid-pic .pic img { width: 76px; height: 76px; object-fit: contain; }
   .agtags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
   .aghead { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center;
     margin-bottom: 14px; }
   .aghead b { font-size: 18px; }
+  /*
+   * แท็บติดขอบบนตอนเลื่อน — เนื้อบางแท็บยาวมาก ไม่งั้นต้องเลื่อนกลับขึ้นไปทุกครั้งที่จะสลับ
+   *
+   * top ต้องเท่ากับความสูงของ header ที่ sticky อยู่แล้ว (ไม่ใช่ 0) ไม่งั้นแถบแท็บ
+   * จะเลื่อนไปซ่อนอยู่ใต้ header แล้วหายไปเลย ซึ่งแย่กว่าตอนที่ยังไม่ได้ทำ sticky
+   */
   .agtabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line);
-    margin-bottom: 14px; }
-  .agtab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 14px;
-    cursor: pointer; font: inherit; color: var(--muted); }
+    margin-bottom: 14px; position: sticky; top: var(--headh); z-index: 5;
+    background: var(--bg); padding-top: 6px; }
+  .agtab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 9px 14px;
+    cursor: pointer; font: inherit; color: var(--muted); border-radius: 8px 8px 0 0; }
+  .agtab:hover { background: #f3ece0; color: var(--ink); }
   .agtab.on { color: var(--ink); border-bottom-color: var(--brand); font-weight: 600; }
+  /* ตัวเลขบนแท็บความจำ = มีของรอตรวจ ไม่งั้นไม่มีทางรู้จนกว่าจะเผลอเปิดเข้าไปเจอ */
+  .agdot { background: var(--brand); color: #fff; border-radius: 999px; font-size: 11px;
+    font-weight: 700; padding: 1px 6px; margin-left: 4px; vertical-align: 1px; }
+  /* แท็บตัวตน: รูปอยู่ข้างช่องกรอก ไม่ใช่การ์ดของตัวเองทั้งใบ */
+  .agid { display: grid; grid-template-columns: 96px 1fr; gap: 16px; align-items: start; }
+  .agid-pic { text-align: center; }
+  .agid-pic .pic { margin: 0 auto 6px; }
+  .agid-pic .muted { font-size: 11px; line-height: 1.4; word-break: break-all; }
+  /* ปุ่มที่ลบล้างงานทั้งตัว — แยกกล่อง แยกสี และอยู่ท้ายสุดของแท็บ */
+  .agdanger { display: flex; gap: 12px; align-items: center; margin-top: 18px;
+    padding: 13px 15px; border: 1px solid #e6cfc6; border-radius: 10px; background: #fdf6f3; }
   /* คำเตือนค่าที่ขัดกันเอง — ของพวกนี้ไม่มี error ให้เห็นตอนทำงานจริง */
   .agwarn { margin-bottom: 14px; }
   .agwarn > div { padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 6px; }
@@ -272,10 +296,16 @@ export const ADMIN_HTML = String.raw`<!doctype html>
     .gate { padding: 11px 12px; }
     .gate b { font-size: 12.5px; line-height: 1.35; }
     .gate span { display: none; }
-    .crew-row { grid-template-columns: 32px 1fr auto; gap: 8px; padding: 8px 9px; }
-    .crew-row .gear { opacity: 1; }
+    /* จอแคบ nav ตกบรรทัด header จึงสูงไม่แน่นอน — เดาความสูงผิดแล้วแถบแท็บจะลอยผิดที่ */
+    .agtabs { position: static; }
+    .crew-row { grid-template-columns: 32px 1fr; gap: 8px; padding: 8px 9px; }
+    .crew-row .gear { width: 23px; height: 23px; font-size: 12px; top: 2px; left: 2px; }
     .crew-row .pic { width: 32px; height: 32px; border-radius: 9px; }
     .crew-row .pic img { width: 28px; height: 28px; }
+    .agid { grid-template-columns: 1fr; }
+    .agid-pic { display: flex; gap: 10px; align-items: center; text-align: left; }
+    .agid-pic .pic { margin: 0; width: 56px; height: 56px; }
+    .agid-pic .pic img { width: 50px; height: 50px; }
     /* จอแคบมาก ชื่อกับป้ายสถานะต้องอยู่บรรทัดเดียวให้ได้ ไม่งั้นแถวสูงเป็นสองเท่า */
     .nm { font-size: 11.5px; letter-spacing: .03em; }
     .lamp { margin: 0 3px 0 4px; width: 6px; height: 6px; }
@@ -298,13 +328,21 @@ export const ADMIN_HTML = String.raw`<!doctype html>
   .panel-h .n { margin-left: auto; letter-spacing: 0; text-transform: none;
     font-weight: 500; color: var(--dim); font-variant-numeric: tabular-nums; }
 
-  .crew-row { display: grid; grid-template-columns: 40px 1fr auto; gap: 11px;
-    align-items: center; padding: 10px 13px; border-bottom: 1px solid #f3ebdd; }
-  /* ปุ่มเกียร์จาง ๆ จนกว่าจะชี้ที่แถวนั้น — ของที่ใช้นาน ๆ ครั้งไม่ควรแย่งสายตา */
-  .crew-row .gear { border: 0; background: none; color: var(--muted); cursor: pointer;
-    font-size: 15px; opacity: .35; padding: 4px 6px; border-radius: 7px; line-height: 1; }
-  .crew-row:hover .gear { opacity: 1; }
-  .crew-row .gear:hover { background: #efe6d6; }
+  .crew-row { display: grid; grid-template-columns: 40px 1fr; gap: 11px;
+    align-items: center; padding: 10px 13px; border-bottom: 1px solid #f3ebdd;
+    position: relative; }
+  /*
+   * ปุ่มเกียร์เกาะมุมบนซ้ายของรูป และเห็นตลอดเวลา
+   *
+   * เดิมอยู่ขวาสุดและจางจนกว่าจะเอาเมาส์ไปชี้ ซึ่งบนมือถือไม่มี hover จึงเท่ากับ
+   * "ทางเข้าเดียวของหน้าตั้งค่า มองไม่เห็นด้วยตา" — ต้องรู้อยู่แล้วว่ามีถึงจะกดถูก
+   */
+  .crew-row .gear { position: absolute; top: 4px; left: 4px; z-index: 2;
+    border: 1px solid var(--edge); background: var(--panel); color: var(--warm);
+    cursor: pointer; font-size: 14px; width: 26px; height: 26px; padding: 0;
+    border-radius: 50%; line-height: 1; display: grid; place-items: center;
+    box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .crew-row .gear:hover { background: var(--sun); color: var(--ink); }
   .crew-row:last-child { border-bottom: 0; }
   .crew-row .pic { width: 40px; height: 40px; border-radius: 11px;
     background: var(--sun); display: grid; place-items: center; overflow: hidden; }
@@ -2216,9 +2254,15 @@ async function showTemplates() {
 let AG = null;
 let AGTAB = "identity";
 
+/*
+ * ความจำเคยซ่อนอยู่ท้ายแท็บ "สมองกับต้นทุน" ซึ่งเป็นที่ที่ไม่มีใครเดาว่าจะเจอ
+ * ทั้งที่เป็นของที่ต้องเข้ามาดูบ่อยที่สุด (มีโน้ตรออนุมัติค้างอยู่ก็ไม่รู้)
+ * จึงแยกเป็นแท็บของตัวเอง และติดตัวเลขจำนวนที่รออนุมัติไว้บนแท็บเลย
+ */
 const AG_TABS = [
   ["identity", "ตัวตน"],
   ["skills", "ความเชี่ยวชาญ"],
+  ["memory", "ความจำ"],
   ["tools", "เครื่องมือ"],
   ["brain", "สมองกับต้นทุน"],
   ["work", "ผลงาน/ทดลอง"],
@@ -2342,9 +2386,13 @@ function paintAgent() {
     + '<div class="muted">' + esc(a.id)
     + (a.internalOnly ? " · ผูกกับช่องทางเดียว ตัวอื่นส่งงานต่อให้ไม่ได้" : "")
     + "</div></div>"
+    /*
+     * เหลือปุ่มเดียว — "คืนค่าเดิมทั้งหมด" เคยอยู่ติดกับ "รายชื่อทั้งหมด" ตรงนี้
+     * ปุ่มลบล้างงานทั้งตัวไม่ควรอยู่ห่างจากปุ่มที่กดบ่อยที่สุดแค่หกพิกเซล
+     * ย้ายไปท้ายแท็บตัวตน ใกล้กับประวัติการแก้ไขที่ใช้ย้อนกลับได้
+     */
     + '<div class="rowbtns">'
     + '<button class="btn ghost sm" data-go="agents" id="backAgents">รายชื่อทั้งหมด</button>'
-    + (AG.edited ? '<button class="btn ghost sm" id="resetAll">คืนค่าเดิมทั้งหมด</button>' : "")
     + "</div></div>"
     + (AG.warnings.length > 0
         ? '<div class="agwarn">' + AG.warnings.map((w) =>
@@ -2353,23 +2401,33 @@ function paintAgent() {
         : "")
     + '<div class="agtabs">' + AG_TABS.map(([key, label]) =>
         '<button class="agtab' + (AGTAB === key ? " on" : "") + '" data-tab="' + key + '">'
-        + label + "</button>").join("") + "</div>"
+        + label + (key === "memory" && pendingNotes() > 0
+            ? ' <span class="agdot">' + pendingNotes() + "</span>" : "")
+        + "</button>").join("") + "</div>"
     + '<div id="agbody"></div>';
 
   $("#backAgents").onclick = () => go("agents");
-  if ($("#resetAll")) $("#resetAll").onclick = async () => {
-    if (!confirm("คืนค่าทุกอย่างของ " + a.name + " กลับไปเป็นค่าจากโค้ด?\n\nประวัติยังอยู่ ย้อนกลับมาได้")) return;
-    await api("/agents/" + encodeURIComponent(a.id) + "/override", { method: "DELETE" });
-    reloadAgent();
-  };
   for (const b of document.querySelectorAll("[data-tab]"))
-    b.onclick = () => { AGTAB = b.dataset.tab; paintAgent(); };
+    b.onclick = () => {
+      AGTAB = b.dataset.tab;
+      paintAgent();
+      // เนื้อแท็บสูงไม่เท่ากัน สลับแท็บตอนเลื่อนอยู่กลางหน้าแล้วจะโผล่กลางเนื้อใหม่
+      // ซึ่งดูเหมือนหน้าค้าง — พากลับไปที่แถบแท็บให้เห็นว่าเปลี่ยนแล้วจริง
+      const tabs = document.querySelector(".agtabs");
+      if (tabs && tabs.getBoundingClientRect().top < 0) tabs.scrollIntoView(true);
+    };
 
   if (AGTAB === "identity") return agIdentity();
   if (AGTAB === "skills") return agSkills();
+  if (AGTAB === "memory") return agMemory();
   if (AGTAB === "tools") return agTools();
   if (AGTAB === "brain") return agBrain();
   return agWork();
+}
+
+/** จำนวนโน้ตที่รอเจ้าของระบบตรวจ — ใช้ติดป้ายบนแท็บความจำ */
+function pendingNotes() {
+  return (AG.notes || []).filter((n) => n.status === "pending").length;
 }
 
 /** บันทึกเฉพาะฟิลด์ของแท็บนั้น แล้วโหลดค่าใหม่ทั้งชุด */
@@ -2397,25 +2455,27 @@ function agBase(label, value) {
 function agIdentity() {
   const a = AG.agent, b = AG.base;
   $("#agbody").innerHTML =
-    '<div class="tpl">'
+    /*
+     * รูปเคยกินการ์ดของตัวเองทั้งใบ ทั้งที่เป็นของที่แก้ไม่ได้จากหน้านี้ —
+     * ย้ายมาอยู่ข้างชื่อซึ่งเป็นที่ที่มันมีประโยชน์จริง (ยืนยันว่ากำลังแก้ตัวไหนอยู่)
+     * ส่วนคำอธิบายว่าทำไมอัปจากเว็บไม่ได้ ย่อเหลือบรรทัดเดียวใต้รูป
+     */
+    '<div class="tpl"><div class="agid">'
+    + '<div class="agid-pic">' + agAvatar(a.id, a.name)
+    + '<div class="muted">ไฟล์ในโค้ด<br>avatars/' + esc(a.id) + ".png</div></div>"
+    + "<div>"
     + '<div class="field"><label>ชื่อ</label>'
     + '<input id="agName" value="' + esc(a.name) + '"></div>'
     + (a.name !== b.name ? agBase("ชื่อ", b.name) : "")
-    + '<div class="field"><label>คำอธิบาย (ตัวอื่นเห็นบรรทัดนี้ตอนเลือกว่าจะส่งงานให้ใคร)</label>'
-    + '<textarea id="agDesc" style="min-height:60px">' + esc(a.description) + "</textarea></div>"
+    + '<div class="field" style="margin-bottom:0"><label>คำอธิบาย (ตัวอื่นเห็นบรรทัดนี้ตอนเลือกว่าจะส่งงานให้ใคร)</label>'
+    + '<textarea id="agDesc" style="min-height:52px">' + esc(a.description) + "</textarea></div>"
     + (a.description !== b.description ? agBase("คำอธิบาย", b.description) : "")
+    + "</div></div>"
     + '<div class="field"><label>system prompt (ส่วนหัว — เนื้อวิธีทำงานอยู่ในไฟล์สกิล)</label>'
-    + '<textarea id="agPrompt" style="min-height:150px">' + esc(a.systemPrompt) + "</textarea></div>"
+    + '<textarea id="agPrompt" style="min-height:110px">' + esc(a.systemPrompt) + "</textarea></div>"
     + (a.systemPrompt !== b.systemPrompt ? agBase("system prompt", b.systemPrompt) : "")
     + '<div class="bar"><button class="btn sm" id="agSaveId">บันทึก</button>'
     + '<span class="muted" id="agIdMsg"></span></div></div>'
-    + '<div class="tpl"><h3>รูปประจำตัว</h3>'
-    + '<p class="muted" style="margin:2px 0 10px">รูปเป็นไฟล์ในโค้ด'
-    + " (src/admin/avatars/" + esc(a.id) + ".png) เปลี่ยนได้โดยวางไฟล์ใหม่ทับแล้ว deploy"
-    + " — ไม่ให้อัปจากหน้าเว็บ เพราะรูปเป็นของที่แทบไม่เปลี่ยน และการเปิดช่องอัปไฟล์"
-    + " ต้องดูแลเรื่องความปลอดภัยมากกว่าคุณค่าที่ได้</p>"
-    + agAvatar(a.id, a.name)
-    + "</div>"
     + '<div class="tpl"><h3>ประวัติการแก้ไข</h3>'
     + '<p class="muted" style="margin:2px 0 10px">แก้ prompt ผิดบรรทัดเดียวแล้วเพี้ยนทั้งระบบ'
     + "โดยไม่มี error ให้เห็น — ย้อนกลับได้จากตรงนี้</p>"
@@ -2429,7 +2489,19 @@ function agIdentity() {
             + (v.note ? " · " + esc(v.note) : "") + "</div></div>"
             + '<button class="btn ghost sm" data-ver="' + esc(v.id) + '">ย้อนกลับมาที่นี่</button>'
             + "</div>").join(""))
-    + "</div>";
+    + "</div>"
+    + (AG.edited
+        ? '<div class="agdanger"><div class="grow"><b>คืนค่าเดิมทั้งหมด</b>'
+          + '<div class="muted">ทิ้งทุกอย่างที่แก้จากหน้าเว็บ กลับไปใช้ค่าจากโค้ด'
+          + " — ประวัติข้างบนยังอยู่ ย้อนกลับมาได้</div></div>"
+          + '<button class="btn danger sm" id="resetAll">คืนค่าเดิม</button></div>'
+        : "");
+
+  if ($("#resetAll")) $("#resetAll").onclick = async () => {
+    if (!confirm("คืนค่าทุกอย่างของ " + a.name + " กลับไปเป็นค่าจากโค้ด?\n\nประวัติยังอยู่ ย้อนกลับมาได้")) return;
+    await api("/agents/" + encodeURIComponent(a.id) + "/override", { method: "DELETE" });
+    reloadAgent();
+  };
 
   $("#agSaveId").onclick = () => agSave({
     name: $("#agName").value.trim(),
@@ -2585,10 +2657,6 @@ function agBrain() {
     + "<div><b>แนบเนื้อไฟล์เข้าไปในข้อความ</b>"
     + '<div class="muted">ปิดไว้ = เห็นแค่รายชื่อไฟล์ เหมาะกับตัวที่ไม่ต้องอ่านไฟล์เอง'
     + " (ไฟล์ที่แนบทุกใบคือค่าใช้จ่ายที่แพงที่สุดของระบบนี้)</div></div></label>"
-    + '<label class="agtool"><input type="checkbox" id="agMemory"' + (a.memory ? " checked" : "") + ">"
-    + "<div><b>เปิดความจำรายตัว</b>"
-    + '<div class="muted">ให้ความจำเฉพาะตัวที่ต้อง<b>ตัดสินใจ</b> ไม่ให้ตัวที่<b>แปลงข้อมูล</b>'
-    + " — งานสกัดข้อมูลที่จำได้ว่าครูคนนี้มักส่งใบแบบไหน จะเดาผิดในวันที่ครูส่งแบบอื่น</div></div></label>"
     + '<div class="bar" style="margin-top:10px">'
     + '<button class="btn sm" id="agSaveBrain">บันทึก</button>'
     + '<span class="muted" id="agBrainMsg"></span></div>'
@@ -2596,8 +2664,7 @@ function agBrain() {
     + " (จาก " + AG.usage.calls.toLocaleString("th-TH") + " ครั้ง รวม " + usd(AG.usage.costUsd) + ")"
     + "<br>เพดานค่า output ต่อครั้งตาม maxTokens ปัจจุบัน ≈ <b>" + usd(outCost) + "</b>"
     + " — ตัวเลขนี้คือกรณีที่ตอบยาวเต็มเพดาน ไม่ใช่ค่าปกติ</div>"
-    + "</div>"
-    + agNotesBox();
+    + "</div>";
 
   $("#agSaveBrain").onclick = () => {
     const history = $("#agHistory").value.trim();
@@ -2607,8 +2674,32 @@ function agBrain() {
       maxTokens: Number($("#agMaxTokens").value),
       historyLimit: history === "" ? null : Number(history),
       attachFiles: $("#agAttach").checked,
-      memory: $("#agMemory").checked,
     }, $("#agSaveBrain"), "#agBrainMsg");
+  };
+}
+
+/**
+ * แท็บความจำ — ทั้งสวิตช์เปิด/ปิด และตัวโน้ตอยู่ที่เดียวกัน
+ *
+ * สวิตช์เคยอยู่ในแท็บ "สมองกับต้นทุน" ส่วนโน้ตอยู่ท้ายแท็บเดียวกันแบบไม่มีหัวข้อนำ
+ * ผลคือคำถามง่าย ๆ อย่าง "ตอนนี้มันจำอะไรได้บ้าง" ต้องเดาว่าอยู่แท็บไหน
+ */
+function agMemory() {
+  const a = AG.agent;
+  $("#agbody").innerHTML =
+    '<div class="tpl">'
+    + '<label class="agtool"><input type="checkbox" id="agMemory"' + (a.memory ? " checked" : "") + ">"
+    + "<div><b>เปิดความจำรายตัว</b>"
+    + '<div class="muted">ปิดอยู่ = โน้ตข้างล่างไม่ถูกแนบเข้างานเลย แม้จะอนุมัติแล้ว<br>'
+    + "ให้ความจำเฉพาะตัวที่ต้อง<b>ตัดสินใจ</b> ไม่ให้ตัวที่<b>แปลงข้อมูล</b>"
+    + " — งานสกัดข้อมูลที่จำได้ว่าครูคนนี้มักส่งใบแบบไหน จะเดาผิดในวันที่ครูส่งแบบอื่น</div></div></label>"
+    + '<span class="muted" id="agMemMsg"></span></div>'
+    + agNotesBox();
+
+  // สวิตช์เดียวไม่ต้องมีปุ่มบันทึก — ติ๊กแล้วมีผลเลย เหมือนสวิตช์ไฟ
+  $("#agMemory").onchange = () => {
+    $("#agMemMsg").textContent = "กำลังบันทึก…";
+    agSave({ memory: $("#agMemory").checked }, null, "#agMemMsg");
   };
 
   wireNotes();
@@ -2618,11 +2709,13 @@ function agBrain() {
 function agNotesBox() {
   const rows = AG.notes;
   const pending = rows.filter((n) => n.status === "pending");
-  return '<div class="tpl"><h3>ความจำรายตัว</h3>'
-    + '<p class="muted" style="margin:2px 0 10px">โน้ตติดตัวเอเจ้นท์ไปตลอด ต่างจากกระดานงานที่ปิดพร้อมงาน'
-    + " จึงต้องผ่านการตรวจก่อนถูกแนบเข้างานจริง · ตอนนี้แนบจริง <b>"
-    + AG.attachedNoteCount + "</b> ข้อต่องาน"
-    + (pending.length > 0 ? " · <b>รออนุมัติ " + pending.length + " ข้อ</b>" : "")
+  return '<div class="tpl"><h3>สิ่งที่จำได้</h3>'
+    + '<p class="muted" style="margin:2px 0 10px">'
+    + "<b>เอเจ้นท์จดเองระหว่างทำงาน</b> (เครื่องมือ <code>remember</code>) แล้วมารอตรวจที่นี่"
+    + " · เพิ่มเองจากช่องล่างสุดก็ได้ อันที่เพิ่มเองอนุมัติในตัวเลย<br>"
+    + "โน้ตติดตัวไปตลอด ต่างจากกระดานงานที่ปิดพร้อมงาน จึงต้องผ่านการตรวจก่อน"
+    + " — แนบจริงตอนนี้ <b>" + AG.attachedNoteCount + "</b> ข้อต่องาน"
+    + (pending.length > 0 ? " · <b>รอตรวจ " + pending.length + " ข้อ</b>" : "")
     + "<br><b>ห้ามใช้จำข้อเท็จจริง</b>ที่ฐานข้อมูลเก็บอยู่แล้ว (ใครมีผลงานอะไร ชนิดกิจกรรม)"
     + " ไม่งั้นจะมีความจริงสองชุดที่ขัดกันโดยไม่มีใครรู้ว่าอันไหนถูก</p>"
     + (rows.length === 0 ? '<p class="muted">ยังไม่มีโน้ต</p>' : rows.map((n) =>
@@ -2632,7 +2725,8 @@ function agNotesBox() {
         + (n.status === "pending" ? ' <span class="pill off">รออนุมัติ</span>' : "")
         + (n.status === "archived" ? ' <span class="pill">เข้ากรุแล้ว</span>' : "")
         + '<div class="muted">' + esc(n.body) + "</div>"
-        + '<div class="muted">' + thDate(n.createdAt) + "</div></div>"
+        + '<div class="muted">' + thDate(n.createdAt) + " · "
+        + (n.fromWork ? "เอเจ้นท์จดเองจากงานจริง" : "เจ้าของระบบเพิ่มเอง") + "</div></div>"
         + '<div class="rowbtns">'
         + (n.status === "pending"
             ? '<button class="btn sm" data-approve="' + esc(n.id) + '">อนุมัติ</button>' : "")
@@ -2648,7 +2742,7 @@ function agNotesBox() {
     + '<div class="bar" style="margin-top:12px">'
     + '<input id="noteTitle" placeholder="หัวข้อ" style="width:220px">'
     + '<input id="noteBody" placeholder="สิ่งที่อยากให้จำ" style="flex:1;min-width:220px">'
-    + '<button class="btn sm" id="addNote">เพิ่มเอง</button>'
+    + '<button class="btn sm" id="addNote">เพิ่มเข้าความจำ</button>'
     + '<span class="muted" id="noteMsg"></span></div></div>';
 }
 

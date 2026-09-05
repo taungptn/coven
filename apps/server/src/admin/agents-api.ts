@@ -230,6 +230,9 @@ export async function registerAgentAdminApi(app: FastifyInstance): Promise<void>
           title: row.title,
           body: row.body,
           pinned: row.pinned,
+          // มาจากงานจริง = เอเจ้นท์จดเอง · ไม่มี = เจ้าของระบบพิมพ์เข้าไป
+          // แยกให้เห็นเพราะสองอย่างนี้ควรอ่านด้วยสายตาคนละแบบตอนตรวจ
+          fromWork: row.sourceTaskId !== null,
           createdAt: row.createdAt.toISOString(),
         })),
         attachedNoteCount: agent.memory
