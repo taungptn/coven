@@ -4,12 +4,12 @@
  * คำนวณลายเซ็นจริงด้วย LINE_CHANNEL_SECRET ใน .env จึงได้ทดสอบทั้ง route จริง
  * การตรวจลายเซ็นจริง และ handler จริง โดยไม่ต้องมีบัญชี LINE และไม่ต้อง deploy
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/fake-line-webhook.ts "สวัสดี"
- *   pnpm --filter @ai-office/server exec tsx src/dev/fake-line-webhook.ts --image ~/Downloads/cert.jpg
- *   pnpm --filter @ai-office/server exec tsx src/dev/fake-line-webhook.ts --follow
- *   pnpm --filter @ai-office/server exec tsx src/dev/fake-line-webhook.ts --menu leave_check
- *   pnpm --filter @ai-office/server exec tsx src/dev/fake-line-webhook.ts --verify
- *   pnpm --filter @ai-office/server exec tsx src/dev/fake-line-webhook.ts --bad-signature
+ *   pnpm --filter @coven/server exec tsx src/dev/fake-line-webhook.ts "สวัสดี"
+ *   pnpm --filter @coven/server exec tsx src/dev/fake-line-webhook.ts --image ~/Downloads/cert.jpg
+ *   pnpm --filter @coven/server exec tsx src/dev/fake-line-webhook.ts --follow
+ *   pnpm --filter @coven/server exec tsx src/dev/fake-line-webhook.ts --menu leave_check
+ *   pnpm --filter @coven/server exec tsx src/dev/fake-line-webhook.ts --verify
+ *   pnpm --filter @coven/server exec tsx src/dev/fake-line-webhook.ts --bad-signature
  */
 import { createHmac } from "node:crypto";
 

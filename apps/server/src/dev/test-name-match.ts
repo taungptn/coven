@@ -4,7 +4,7 @@
  * ให้คะแนนกับชื่อในทะเบียนจริงจาก data/roster/บุคลากร.csv แล้วเทียบกับสิ่งที่ควรได้
  * ตัวจับคู่นี้เป็นจุดที่ผิดแล้วบันทึกผลงานผิดคน จึงต้องมีชุดทดสอบยืนพื้นไว้
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-name-match.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/test-name-match.ts
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";

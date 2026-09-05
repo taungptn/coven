@@ -31,7 +31,7 @@ else
   echo "==> รันเทสต์ (ไม่เรียกโมเดล ไม่เสียเงิน)"
   for t in test-agent-system test-agent-admin test-cert-agent-wiring test-line-journey test-admin; do
     printf '    %-26s' "$t"
-    if out=$(pnpm --filter @ai-office/server exec tsx "src/dev/$t.ts" 2>&1); then
+    if out=$(pnpm --filter @coven/server exec tsx "src/dev/$t.ts" 2>&1); then
       echo "ผ่าน"
     else
       echo "ไม่ผ่าน"

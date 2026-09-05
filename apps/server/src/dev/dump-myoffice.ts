@@ -4,7 +4,7 @@
  *
  * รหัสผ่านอ่านจาก .env เท่านั้น ไม่ถูกพิมพ์ออกหน้าจอหรือเก็บลงไฟล์
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/dump-myoffice.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/dump-myoffice.ts
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";

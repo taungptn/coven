@@ -5,7 +5,7 @@
  * ไม่ต้องมีคิว และไม่ส่งข้อความหา OA จริงแม้แต่ข้อความเดียว
  * (งานที่สร้างจะค้างอยู่ในคิว ไม่ถูกประมวลผล — ส่วนนั้นทดสอบแยกด้วย test-cert-flow)
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-line-journey.ts [รูป.jpeg]
+ *   pnpm --filter @coven/server exec tsx src/dev/test-line-journey.ts [รูป.jpeg]
  */
 import { readFile } from "node:fs/promises";
 

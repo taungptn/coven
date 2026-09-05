@@ -5,7 +5,7 @@
  * เทียบทีละช่องกับสิ่งที่บันทึกไว้จริง ไม่ใช่ดูด้วยตาว่า "อ่านออกไหม"
  * เพราะความเสี่ยงคือ **อ่านผิดเงียบ ๆ** ไม่ใช่อ่านไม่ออก
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-model-compare.ts <โฟลเดอร์รูป>
+ *   pnpm --filter @coven/server exec tsx src/dev/test-model-compare.ts <โฟลเดอร์รูป>
  */
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";

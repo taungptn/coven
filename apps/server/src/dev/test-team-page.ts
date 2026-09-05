@@ -5,7 +5,7 @@
  * typecheck ผ่าน แต่พอขึ้นโปรดักชันหน้าแรกว่างทั้งหน้า
  * ชุดนี้ยิงคำสั่งจริงทุกตัว ไม่เรียกโมเดล ไม่เสียเงิน
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-team-page.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/test-team-page.ts
  */
 import { closeDb } from "../db/client.js";
 import {

@@ -17,12 +17,12 @@ importers:
 
   apps/server:
     dependencies:
-      '@ai-office/shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
       '@anthropic-ai/sdk':
         specifier: ^0.120.0
         version: 0.120.0(zod@4.4.3)
+      '@coven/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@fastify/multipart':
         specifier: ^10.1.1
         version: 10.1.1

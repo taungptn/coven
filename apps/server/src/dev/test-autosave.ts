@@ -3,7 +3,7 @@
  *
  * ยิงเข้า tool ตรง ๆ ไม่เรียกโมเดล จึงไม่เสียเงิน
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-autosave.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/test-autosave.ts
  */
 import { eq, like } from "drizzle-orm";
 

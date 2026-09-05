@@ -4,8 +4,8 @@
  * ยิงเข้า runAgent ตรง ๆ ไม่ผ่าน LINE ไม่ผ่านคิว จึงใช้จูน skill ซ้ำ ๆ ได้เร็ว
  * ลบ task ทดสอบทิ้งเมื่อจบ (เว้นแต่ใส่ --keep) แต่คงแถวใน model_usage ไว้ให้เห็นต้นทุนจริง
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-cert-read.ts ~/Downloads/cert.jpg
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-cert-read.ts a.jpg b.jpg c.jpg
+ *   pnpm --filter @coven/server exec tsx src/dev/test-cert-read.ts ~/Downloads/cert.jpg
+ *   pnpm --filter @coven/server exec tsx src/dev/test-cert-read.ts a.jpg b.jpg c.jpg
  */
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
@@ -79,7 +79,7 @@ async function main(): Promise<void> {
   if (paths.length === 0) {
     console.error(
       "ใส่ path ของรูปเกียรติบัตรมาด้วย เช่น\n" +
-        "  pnpm --filter @ai-office/server exec tsx src/dev/test-cert-read.ts ~/Downloads/cert.jpg",
+        "  pnpm --filter @coven/server exec tsx src/dev/test-cert-read.ts ~/Downloads/cert.jpg",
     );
     process.exitCode = 1;
     return;

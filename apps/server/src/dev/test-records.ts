@@ -6,7 +6,7 @@
  *
  * ล้างข้อมูลทดสอบทั้งหมดเมื่อจบ รันซ้ำได้เรื่อย ๆ
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-records.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/test-records.ts
  */
 import { eq, like, or } from "drizzle-orm";
 

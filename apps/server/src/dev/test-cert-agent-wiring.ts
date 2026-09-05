@@ -5,7 +5,7 @@
  * และ มุดสัง โผล่ในรายการของ delegate (โฟ้ดโฟ้ดส่งงานไปให้แล้วพังทุก tool
  * ทั้งยังดันค่า system prompt ที่แคชไว้ขึ้นเงียบ ๆ)
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-cert-agent-wiring.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/test-cert-agent-wiring.ts
  */
 import { getAgent, listAgents, requireAgent } from "../agents/registry.js";
 import { composeSystemPrompt } from "../agents/skills.js";

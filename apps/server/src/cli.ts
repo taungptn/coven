@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 
-import { isTerminal, type TaskDTO } from "@ai-office/shared";
+import { isTerminal, type TaskDTO } from "@coven/shared";
 
 import { config } from "./config.js";
 import { guessMimeType } from "./storage/files.js";

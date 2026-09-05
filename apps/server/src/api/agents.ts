@@ -1,4 +1,4 @@
-import type { AgentDTO } from "@ai-office/shared";
+import type { AgentDTO } from "@coven/shared";
 import type { FastifyInstance } from "fastify";
 
 import { listAgents } from "../agents/registry.js";

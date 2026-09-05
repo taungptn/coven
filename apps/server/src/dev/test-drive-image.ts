@@ -3,7 +3,7 @@
  *
  * อัปไฟล์จริงขึ้น Shared Drive แล้วโหลดกลับมาวัดขนาด — ไม่เชื่อค่าที่ระบบคืนมา
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-drive-image.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/test-drive-image.ts
  */
 import { existsSync } from "node:fs";
 import { eq, like } from "drizzle-orm";

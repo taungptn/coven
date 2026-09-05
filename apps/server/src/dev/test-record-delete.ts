@@ -4,7 +4,7 @@
  * อัปไฟล์จริงขึ้น Drive แล้วลบจริง — ไม่ mock เพราะจุดที่พลาดได้คือการคุยกับ Drive เอง
  * ใช้ไฟล์ PNG ๑ พิกเซล จึงแทบไม่กินพื้นที่และไม่รบกวนข้อมูลจริง
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-record-delete.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/test-record-delete.ts
  */
 import { eq, like } from "drizzle-orm";
 

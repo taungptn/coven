@@ -5,10 +5,10 @@
  * ค่อยสั่ง --apply ซึ่งเปลี่ยนสิ่งที่ครูทุกคนเห็นทันทีโดยไม่ต้องรอรอบ deploy
  *
  *   # 1) สร้างภาพไว้ดูก่อน (ไม่แตะ LINE)
- *   pnpm --filter @ai-office/server exec tsx src/dev/setup-rich-menu.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/setup-rich-menu.ts
  *
  *   # 2) พอใจแล้วค่อยติดตั้งจริง
- *   pnpm --filter @ai-office/server exec tsx src/dev/setup-rich-menu.ts --apply
+ *   pnpm --filter @coven/server exec tsx src/dev/setup-rich-menu.ts --apply
  *
  * ตัวเลือก:
  *   --out <ไฟล์>    ที่เก็บภาพที่สร้าง (ค่าเริ่มต้น tmp/rich-menu.jpg)

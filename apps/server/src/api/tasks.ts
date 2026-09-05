@@ -1,4 +1,4 @@
-import { createTaskInputSchema } from "@ai-office/shared";
+import { createTaskInputSchema } from "@coven/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 

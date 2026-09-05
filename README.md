@@ -1,4 +1,4 @@
-# AI Office — Personal AI Operations Hub
+# Coven — Personal AI Operations Hub
 
 ระบบผู้ช่วยของโรงเรียนสำหรับจัดการงาน เอกสาร และผลงานครู
 รันจริงบน VPS — ครูส่งเกียรติบัตรทาง LINE ระบบอ่านและบันทึกให้ ผู้ดูแลตรวจแก้ที่หน้าเว็บ
@@ -245,7 +245,7 @@ DISCORD_CHANNEL_WEB_MONITOR=   # ไม่ตั้งก็ได้ จะใ�
 **คำสั่งช่วยตรวจสอบ:**
 
 ```bash
-pnpm --filter @ai-office/server exec tsx src/dev/check-once.ts
+pnpm --filter @coven/server exec tsx src/dev/check-once.ts
 ```
 
 ตรวจทันทีหนึ่งรอบโดยไม่ต้องรอตาราง
@@ -280,14 +280,14 @@ pnpm --filter @ai-office/server exec tsx src/dev/check-once.ts
 4. ติดตั้งเมนูลัดใหม่ — ปุ่มจะเปลี่ยนจาก postback เป็นลิงก์ LIFF ให้เอง:
 
 ```bash
-pnpm --filter @ai-office/server richmenu --apply
+pnpm --filter @coven/server richmenu --apply
 ```
 
 **ดูหน้าตาบนเครื่องตัวเองโดยไม่ต้องมี LIFF:** ตั้ง `TEACHER_DEV_STAFF_ID=<staff id>` ใน `.env`
 แล้วเปิด `http://127.0.0.1:3009/liff/development` (ห้ามตั้งค่านี้บนเซิร์ฟเวอร์จริง — เซิร์ฟเวอร์เตือนตอนบูตให้ด้วย)
 
 ```bash
-pnpm --filter @ai-office/server exec tsx src/dev/serve-admin.ts
+pnpm --filter @coven/server exec tsx src/dev/serve-admin.ts
 ```
 
 ---
@@ -310,7 +310,7 @@ pnpm --filter @ai-office/server exec tsx src/dev/serve-admin.ts
 **สร้างภาพเมนูไว้ดูก่อน (ไม่แตะบัญชีจริง):**
 
 ```bash
-pnpm --filter @ai-office/server richmenu
+pnpm --filter @coven/server richmenu
 ```
 
 ได้ไฟล์ `tmp/rich-menu.png` เปิดดูให้พอใจก่อน
@@ -318,7 +318,7 @@ pnpm --filter @ai-office/server richmenu
 **ติดตั้งขึ้น LINE OA จริง (ครูทุกคนเห็นทันที):**
 
 ```bash
-pnpm --filter @ai-office/server richmenu --apply
+pnpm --filter @coven/server richmenu --apply
 ```
 
 **ข้อควรรู้:**
@@ -372,7 +372,7 @@ apps/server/src/
 - **ข้อความบนหน้า dashboard** → `apps/server/src/admin/page.ts` (ห้ามใช้ backtick ในไฟล์นี้)
 - **ข้อความที่ครูเห็นทาง LINE** → แก้ในฐานข้อมูล ค่าเริ่มต้นอยู่ที่ `db/templates.ts`
 - **หน้าที่ครูแก้ผลงานของตัวเอง** → `apps/server/src/teacher/page.ts` (ห้ามใช้ backtick เหมือนหน้า dashboard)
-- **ปุ่มบนเมนูลัดของ LINE** → `apps/server/src/line/rich-menu.ts` แล้วสั่ง `pnpm --filter @ai-office/server richmenu`
+- **ปุ่มบนเมนูลัดของ LINE** → `apps/server/src/line/rich-menu.ts` แล้วสั่ง `pnpm --filter @coven/server richmenu`
 - **กฎการอ่านเกียรติบัตร** → `apps/server/src/skills/moodsan.md` (หน้าที่กับวิธีอ่านอยู่ไฟล์เดียวกัน)
 - **ปรับหน้าที่และกฎของโฟ้ดโฟ้ด** → `apps/server/src/skills/fodfod-dispatcher.md`
 - **เปลี่ยนโมเดล/effort/สิทธิ์เครื่องมือ** → ค่าเริ่มต้นที่ `apps/server/src/agents/definitions/`

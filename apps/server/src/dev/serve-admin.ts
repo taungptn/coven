@@ -7,7 +7,7 @@
  * ลืมลงทะเบียน multipart ทำให้อัปไฟล์ในพรีวิวได้ 415 ทั้งที่ของจริงใช้ได้
  * (เหตุผลเดียวกับที่ test-admin.ts เปลี่ยนมาใช้ buildServer)
  *
- *   ADMIN_PASSWORD=xxx pnpm --filter @ai-office/server exec tsx src/dev/serve-admin.ts
+ *   ADMIN_PASSWORD=xxx pnpm --filter @coven/server exec tsx src/dev/serve-admin.ts
  */
 import { buildServer } from "../api/server.js";
 import { config } from "../config.js";

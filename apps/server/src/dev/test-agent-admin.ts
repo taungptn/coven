@@ -8,7 +8,7 @@
  *
  * ไม่เรียกโมเดลเลย (ไม่แตะ /try ที่เสียเงินจริง) และเก็บกวาดของที่สร้างเสมอ
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-agent-admin.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/test-agent-admin.ts
  */
 import { and, eq, gte } from "drizzle-orm";
 

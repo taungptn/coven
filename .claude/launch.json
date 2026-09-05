@@ -6,7 +6,7 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": [
         "--filter",
-        "@ai-office/server",
+        "@coven/server",
         "exec",
         "tsx",
         "src/dev/serve-admin.ts"
@@ -20,7 +20,7 @@
         "ADMIN_PREVIEW_PORT=3011",
         "pnpm",
         "--filter",
-        "@ai-office/server",
+        "@coven/server",
         "exec",
         "tsx",
         "src/dev/serve-admin.ts"

@@ -1,4 +1,4 @@
-# AI Office — ข้อตกลงของรีโปนี้
+# Coven — ข้อตกลงของรีโปนี้
 
 ผู้ช่วย AI ส่วนตัวของครูคนหนึ่ง ทำงานสามช่องทาง: **Discord** (เจ้าของระบบสั่งงาน) ·
 **LINE OA** (ครู ๔๙ คนส่งเกียรติบัตร) · **หน้าเว็บ** (`/admin` ผู้ดูแล · `/liff/*` ครูดูของตัวเอง)
@@ -57,8 +57,8 @@
 ## คำสั่งที่ใช้บ่อย
 
 ```bash
-pnpm --filter @ai-office/server dev          # รันระบบบนเครื่อง
-pnpm --filter @ai-office/server db:migrate   # รัน migration
+pnpm --filter @coven/server dev          # รันระบบบนเครื่อง
+pnpm --filter @coven/server db:migrate   # รัน migration
 pnpm -r typecheck                            # ตรวจ type ทั้ง workspace
 ./deploy.sh                                  # typecheck + เทสต์ + ส่งขึ้น VPS + rebuild
 ./deploy.sh --logs                           # ดู log สดบน VPS

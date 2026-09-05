@@ -5,7 +5,7 @@
  * และพิสูจน์ว่า content-type parser ของ LINE ไม่ไปพัง POST /api/tasks
  *
  *   LINE_CHANNEL_SECRET=testsecret LINE_CHANNEL_ACCESS_TOKEN=testtoken \
- *     pnpm --filter @ai-office/server exec tsx src/dev/test-line-route.ts
+ *     pnpm --filter @coven/server exec tsx src/dev/test-line-route.ts
  */
 import { createHmac } from "node:crypto";
 

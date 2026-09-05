@@ -4,7 +4,7 @@
  * รันอันนี้ให้ผ่านก่อนเสมอ ก่อนจะเอาการอัป Drive ไปผูกกับการยืนยันของครู
  * — จะได้แยกออกว่าปัญหาอยู่ที่ credential หรืออยู่ที่โค้ดบันทึกผลงาน
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/drive-ping.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/drive-ping.ts
  */
 import { config } from "../config.js";
 import { createDriveClient } from "../integrations/drive/client.js";

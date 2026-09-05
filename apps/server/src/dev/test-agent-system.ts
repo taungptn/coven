@@ -9,7 +9,7 @@
  *
  * สร้างข้อมูลทดสอบแล้วลบทิ้งเสมอ (ลบตัวแม่ ลูกกับกระดานหายตาม cascade)
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-agent-system.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/test-agent-system.ts
  */
 import { rm } from "node:fs/promises";
 

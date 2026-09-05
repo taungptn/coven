@@ -10,7 +10,7 @@ export const ADMIN_HTML = String.raw`<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Office — ผู้ดูแลระบบ</title>
+<title>Coven — ผู้ดูแลระบบ</title>
 <style>
   /* พื้นงาช้างอุ่น ๆ ตัวหนังสือน้ำตาลเข้ม — สีเน้นเป็นส้มของน้องมุดสัง (#f9871a)
      ส้มใช้เฉพาะของที่กดได้และตัวเลขที่ต้องสะดุดตา ไม่เอามาถมพื้นใหญ่ */
@@ -680,7 +680,7 @@ function shell(page) {
     + PAGES[key].title + "</a>"
     + '<span class="sep">›</span>').join("");
   $("#app").innerHTML =
-    '<header><h1>AI Office</h1>'
+    '<header><h1>Coven</h1>'
     + '<div class="crumbs">' + crumbs
     + "<b>" + info.title + "</b></div>"
     + '<button id="out" class="btn ghost sm" style="margin-left:auto">ออก</button>'

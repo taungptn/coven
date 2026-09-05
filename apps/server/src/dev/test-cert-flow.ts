@@ -5,7 +5,7 @@
  * เรียกโมเดลจริง จึงเสียเงินราวใบละ $0.02 — ใช้ตอนต้องการพิสูจน์ทั้งเส้นทาง
  * ล้างข้อมูลทดสอบเมื่อจบ (ใส่ --keep เพื่อเก็บไว้ดูในฐานข้อมูล)
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-cert-flow.ts รูป1.jpeg [รูปซ้ำ.jpeg]
+ *   pnpm --filter @coven/server exec tsx src/dev/test-cert-flow.ts รูป1.jpeg [รูปซ้ำ.jpeg]
  */
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";

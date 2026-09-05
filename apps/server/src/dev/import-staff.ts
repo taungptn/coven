@@ -2,7 +2,7 @@
  * นำเข้าบุคลากรจาก data/roster/บุคลากร.csv เข้าฐานข้อมูล
  *
  * รันซ้ำได้ — จับคู่คนเดิมด้วยชื่อ+สกุล แล้วอัปเดตแทนการเพิ่มซ้ำ
- *   pnpm --filter @ai-office/server exec tsx src/dev/import-staff.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/import-staff.ts
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";

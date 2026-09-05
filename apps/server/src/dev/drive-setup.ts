@@ -5,7 +5,7 @@
  * สคริปต์นี้แปลงให้เป็น \n สองตัวอักษรและครอบเครื่องหมายคำพูดให้เรียบร้อย
  * — คัดลอกด้วยมือมักพลาดตรงนี้แล้วมาไล่หาสาเหตุกันนาน
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/drive-setup.ts ~/Downloads/xxxx.json
+ *   pnpm --filter @coven/server exec tsx src/dev/drive-setup.ts ~/Downloads/xxxx.json
  *
  * ไม่ต้องส่งไฟล์ JSON หรือคีย์ให้ใครดู วางผลลัพธ์ลง .env ด้วยตัวเองเท่านั้น
  */
@@ -24,7 +24,7 @@ async function main(): Promise<void> {
   if (!path) {
     console.error(
       "ใส่ path ของไฟล์ JSON ที่ดาวน์โหลดจาก Google Cloud มาด้วย\n" +
-        "  pnpm --filter @ai-office/server exec tsx src/dev/drive-setup.ts ~/Downloads/xxxx.json",
+        "  pnpm --filter @coven/server exec tsx src/dev/drive-setup.ts ~/Downloads/xxxx.json",
     );
     process.exitCode = 1;
     return;
@@ -83,9 +83,9 @@ async function main(): Promise<void> {
       "     scope: https://www.googleapis.com/auth/drive.file\n" +
       "  ๒. เติม GOOGLE_IMPERSONATE_EMAIL ใน .env\n" +
       "  ๓. สร้างโฟลเดอร์หลัก:\n" +
-      "     pnpm --filter @ai-office/server exec tsx src/dev/drive-init.ts\n" +
+      "     pnpm --filter @coven/server exec tsx src/dev/drive-init.ts\n" +
       "  ๔. ตรวจว่าใช้ได้:\n" +
-      "     pnpm --filter @ai-office/server exec tsx src/dev/drive-ping.ts",
+      "     pnpm --filter @coven/server exec tsx src/dev/drive-ping.ts",
   );
 }
 

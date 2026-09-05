@@ -1,4 +1,4 @@
-import type { TaskSource } from "@ai-office/shared";
+import type { TaskSource } from "@coven/shared";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 

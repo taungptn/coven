@@ -6,7 +6,7 @@ import type {
   TaskSource,
   TaskStatus,
   UsageSummaryDTO,
-} from "@ai-office/shared";
+} from "@coven/shared";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 
 import { db } from "./client.js";

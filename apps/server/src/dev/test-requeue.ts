@@ -1,7 +1,7 @@
 /**
  * ตรวจว่างานที่ค้างตอนเซิร์ฟเวอร์รีสตาร์ต ถูกส่งกลับเข้าคิว ไม่ใช่ทิ้ง
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-requeue.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/test-requeue.ts
  */
 import { eq, like } from "drizzle-orm";
 

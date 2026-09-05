@@ -1,7 +1,7 @@
 /**
  * ตรวจว่าชื่อชนิดที่โมเดลเคยรู้จัก ยังหาเจอหลังเจ้าของระบบยุบและเปลี่ยนชื่อ
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-kind-match.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/test-kind-match.ts
  */
 import { like } from "drizzle-orm";
 import { closeDb, db } from "../db/client.js";

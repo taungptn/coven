@@ -4,7 +4,7 @@
  * งานแข่งขันงานเดียวกัน วันเดียวกัน ครูคนเดียวกัน แต่คนละระดับ/คนละรางวัล
  * คือคนละใบ ต้องบันทึกได้ทุกใบ — ที่เกณฑ์เดิม 0.85 หายไปสองใบจากหกใบ
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-duplicate.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/test-duplicate.ts
  */
 import { eq, like } from "drizzle-orm";
 

@@ -6,7 +6,7 @@
  * ผ่านหน้าเว็บ Drive แอปจะมองไม่เห็นเลย ต้องขยาย scope เป็น drive (อ่าน-เขียนได้ทั้งไดรฟ์)
  * ซึ่งกว้างเกินจำเป็นสำหรับงานนี้มาก
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/drive-init.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/drive-init.ts
  */
 import { config } from "../config.js";
 import { GoogleDriveClient } from "../integrations/drive/client.js";
@@ -20,7 +20,7 @@ async function main(): Promise<void> {
   if (!serviceAccountEmail || !privateKey) {
     console.error(
       "ต้องตั้ง GOOGLE_SERVICE_ACCOUNT_EMAIL กับ GOOGLE_PRIVATE_KEY ใน .env ก่อน\n" +
-        "  pnpm --filter @ai-office/server exec tsx src/dev/drive-setup.ts <ไฟล์.json>",
+        "  pnpm --filter @coven/server exec tsx src/dev/drive-setup.ts <ไฟล์.json>",
     );
     process.exitCode = 1;
     return;
@@ -66,7 +66,7 @@ async function main(): Promise<void> {
       `\nคัดลอกบรรทัดนี้ไปใส่ใน .env (แทนที่บรรทัดเดิมที่ว่างอยู่)\n` +
         `เปิดดูโฟลเดอร์ได้ที่ https://drive.google.com/drive/folders/${folderId}\n` +
         `\nเสร็จแล้วตรวจด้วย:\n` +
-        `  pnpm --filter @ai-office/server exec tsx src/dev/drive-ping.ts`,
+        `  pnpm --filter @coven/server exec tsx src/dev/drive-ping.ts`,
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

@@ -1,6 +1,6 @@
 /**
  * สคริปต์สำรวจ (dev only) — ดึงหน้าใดหน้าหนึ่งจาก MyOffice มาเซฟไว้ดูโครงสร้าง
- *   pnpm --filter @ai-office/server exec tsx src/dev/peek-page.ts "?name=tkk3&op=tkk3_read&category=28" /tmp/out.html
+ *   pnpm --filter @coven/server exec tsx src/dev/peek-page.ts "?name=tkk3&op=tkk3_read&category=28" /tmp/out.html
  */
 import { writeFile } from "node:fs/promises";
 

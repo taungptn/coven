@@ -4,7 +4,7 @@
  * ยิงเข้า handleLineEvents ตรง ๆ ด้วย fetchContent ปลอม จึงไม่แตะ LINE จริง
  * และไม่เรียกโมเดลเลย — วัดด้วยจำนวนแถวใน tasks ว่าเกิดงานขึ้นหรือไม่
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/test-image-gate.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/test-image-gate.ts
  */
 import { createHash } from "node:crypto";
 import { eq, like } from "drizzle-orm";

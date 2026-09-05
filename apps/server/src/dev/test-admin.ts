@@ -4,7 +4,7 @@
  * หน้านี้แก้และลบข้อมูลของครูทุกคนได้ ถ้าด่านรั่วคือรั่วทั้งระบบ
  * ใช้ app.inject จึงไม่ต้องเปิดเซิร์ฟเวอร์จริง
  *
- *   ADMIN_PASSWORD=ทดสอบ pnpm --filter @ai-office/server exec tsx src/dev/test-admin.ts
+ *   ADMIN_PASSWORD=ทดสอบ pnpm --filter @coven/server exec tsx src/dev/test-admin.ts
  */
 import { eq, like, sql } from "drizzle-orm";
 
@@ -150,7 +150,7 @@ async function main(): Promise<void> {
   // ── หน้า HTML โหลดได้ และ API เดิมไม่พัง ───────────────────
   const page = await app.inject({ method: "GET", url: "/admin" });
   expect("หน้า /admin โหลดได้",
-    page.statusCode === 200 && page.body.includes("AI Office"), `ได้ ${page.statusCode}`);
+    page.statusCode === 200 && page.body.includes("Coven"), `ได้ ${page.statusCode}`);
 
   const tasks = await app.inject({
     method: "POST", url: "/api/tasks",

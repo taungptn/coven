@@ -6,8 +6,8 @@
  *
  * รันซ้ำได้ปลอดภัย — หยิบเฉพาะแถวที่ drive_file_id ยังว่าง
  *
- *   pnpm --filter @ai-office/server exec tsx src/dev/upload-drive-backlog.ts
- *   pnpm --filter @ai-office/server exec tsx src/dev/upload-drive-backlog.ts --dry-run
+ *   pnpm --filter @coven/server exec tsx src/dev/upload-drive-backlog.ts
+ *   pnpm --filter @coven/server exec tsx src/dev/upload-drive-backlog.ts --dry-run
  */
 import { config } from "../config.js";
 import { closeDb } from "../db/client.js";

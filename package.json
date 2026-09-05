@@ -1,16 +1,16 @@
 {
-  "name": "ai-office",
+  "name": "coven",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=22.12"
   },
   "scripts": {
-    "dev": "pnpm --filter @ai-office/server dev",
+    "dev": "pnpm --filter @coven/server dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
-    "db:migrate": "pnpm --filter @ai-office/server db:migrate",
-    "task": "pnpm --filter @ai-office/server task"
+    "db:migrate": "pnpm --filter @coven/server db:migrate",
+    "task": "pnpm --filter @coven/server task"
   },
   "devDependencies": {
     "tsx": "^4.23.12",

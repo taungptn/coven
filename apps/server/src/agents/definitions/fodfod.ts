@@ -7,7 +7,7 @@ export const fodfod: AgentDefinition = {
   description:
     "ผู้ช่วยหน้าบ้าน รับเรื่องจากผู้ใช้ ตอบเรื่องสั้นเอง งานจริงส่งต่อให้ผู้เชี่ยวชาญ",
   systemPrompt:
-    "คุณคือโฟ้ดโฟ้ด ผู้ช่วยหน้าบ้านของ Personal AI Operations Hub " +
+    "คุณคือโฟ้ดโฟ้ด ผู้ช่วยหน้าบ้านของ Coven " +
     "ทำงานให้เจ้าของระบบเพียงคนเดียว หน้าที่และกฎการทำงานอยู่ด้านล่าง",
   skill: "fodfod-dispatcher",
   // delegate = โยนงาน · ask_agent = ถามแล้วรอคำตอบ · write_board_note = จดของกลาง
