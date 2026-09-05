@@ -12,6 +12,7 @@ import { readFile } from "node:fs/promises";
 import { desc, eq, like } from "drizzle-orm";
 
 import { closeDb, db } from "../db/client.js";
+import { ensureTestStaff, removeTestStaff } from "./fixtures.js";
 import { listTaskFiles } from "../db/repo.js";
 import {
   recordDrafts,
@@ -77,16 +78,9 @@ async function main(): Promise<void> {
   const imagePath = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? null;
   const deps = makeDeps(imagePath);
 
-  const [person] = await db
-    .select({ id: staff.id, first: staff.firstName, last: staff.lastName })
-    .from(staff)
-    .where(eq(staff.isActive, true))
-    .limit(1);
-  if (!person) {
-    console.error("ไม่มีข้อมูลบุคลากรในฐาน");
-    process.exitCode = 1;
-    return;
-  }
+  // ฐานว่าง (CI หรือเครื่องใหม่) ให้สร้างครูทดสอบเอง แล้วลบทิ้งตอนจบ
+  const fixture = await ensureTestStaff();
+  const person = { id: fixture.id, first: fixture.firstName, last: fixture.lastName };
   console.log(`ครูตัวอย่าง: ${person.first} ${person.last}\n`);
 
   // ๑. แอดเพื่อน
@@ -221,6 +215,7 @@ async function main(): Promise<void> {
   );
 
   await cleanup();
+  await removeTestStaff(fixture);
 
   console.log();
   for (const { name, ok, detail } of results) {

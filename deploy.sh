@@ -16,6 +16,35 @@ case "${1:-deploy}" in
   --start) ssh "$HOST" "cd $REMOTE_DIR && $COMPOSE start app" && echo "เปิด app บน VPS กลับแล้ว"; exit 0 ;;
 esac
 
+# ── ของที่ขึ้น VPS ต้องเป็นของที่อยู่ใน git เสมอ ─────────────────────
+#
+# deploy.sh ส่งของจาก "โฟลเดอร์ทำงาน" ไม่ใช่จาก git — ถ้าไม่กันไว้ตรงนี้
+# จะ deploy โค้ดที่ยังไม่ได้ commit ขึ้นไปได้ แล้ววันที่ต้องย้อนกลับจะพบว่า
+# ของที่รันอยู่จริงไม่มีอยู่ใน git เลย ซึ่งทำให้การมี git ไม่มีความหมาย
+#
+# ข้ามได้ด้วย ALLOW_DIRTY=1 ./deploy.sh (ควรใช้เฉพาะตอนแก้ไฟไหม้จริง ๆ)
+if [ "${ALLOW_DIRTY:-0}" = "1" ]; then
+  echo "==> ⚠️  ข้ามการตรวจ git ตามที่สั่ง — ของบน VPS จะไม่ตรงกับ git"
+  DEPLOY_SHA="dirty-$(date +%Y%m%d-%H%M%S)"
+else
+  if [ -n "$(git status --porcelain)" ]; then
+    echo "❌ ยังมีไฟล์ที่แก้แล้วไม่ได้ commit — commit ก่อน deploy"
+    git status --short | head -20
+    exit 1
+  fi
+  if [ -n "$(git rev-list @{u}..HEAD 2>/dev/null)" ]; then
+    echo "❌ มี commit ที่ยังไม่ได้ push — push ก่อน deploy"
+    git log --oneline @{u}..HEAD
+    exit 1
+  fi
+  DEPLOY_SHA="$(git rev-parse HEAD)"
+  echo "==> จะ deploy commit ${DEPLOY_SHA:0:8} ($(git log -1 --format=%s))"
+fi
+
+# ทิ้งรอยไว้บน VPS ว่ารันเวอร์ชันไหน — ตอบคำถาม "ตอนนี้ของจริงคือ commit ไหน" ได้
+# โดยไม่ต้องเดา (ดูด้วย: ssh <host> cat /opt/aioffice/.deploy-sha)
+echo "$DEPLOY_SHA" > .deploy-sha
+
 echo "==> ตรวจ type ก่อนส่ง"
 pnpm -r typecheck
 

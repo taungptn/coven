@@ -62,6 +62,7 @@ import {
   taskStorageDir,
 } from "../storage/files.js";
 import { projects } from "../db/schema.js";
+import { ensureTestStaff, removeTestStaff } from "./fixtures.js";
 import { buildToolsForAgent } from "../tools/registry.js";
 
 const results: Array<{ name: string; ok: boolean; detail: string }> = [];
@@ -345,6 +346,8 @@ async function main(): Promise<void> {
     "ไม่มีในรายการสิทธิ์",
   );
 
+  // ต้องมีบุคลากรอย่างน้อยหนึ่งคนถึงจะพิสูจน์ได้ว่า "คนที่ไม่มีรายงานก็ต้องอยู่ในคำตอบ"
+  const person = await ensureTestStaff();
   const byStaff = await summarizeByStaff({ fiscalYear: currentPeriod().fiscalYear });
   expect(
     "สรุปรายคนนับครูที่ยังไม่มีรายงานด้วย (ไม่ใช่หายไปจากคำตอบ)",
@@ -403,6 +406,7 @@ async function main(): Promise<void> {
   );
 
   // เก็บกวาด — ลบตัวแม่แล้วลูกทั้งสายกับกระดานหายตาม
+  await removeTestStaff(person);
   await deleteTask(parent.id);
   await deleteTask(other.id);
   await rm(taskStorageDir(parent.id), { recursive: true, force: true });

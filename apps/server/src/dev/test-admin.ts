@@ -15,6 +15,12 @@ import { eventTags, events, recordKinds, staff, tags, teacherRecords } from "../
 import { clearTemplateCache, getTemplate } from "../db/templates.js";
 import { messageTemplates } from "../db/schema.js";
 import { buildServer } from "../api/server.js";
+import {
+  ensureTestKind,
+  ensureTestStaff,
+  removeTestKind,
+  removeTestStaff,
+} from "./fixtures.js";
 
 const results: Array<{ name: string; ok: boolean; detail: string }> = [];
 const expect = (name: string, ok: boolean, detail: string): void => {
@@ -89,9 +95,11 @@ async function main(): Promise<void> {
     summary.body.slice(0, 70));
 
   // ── CRUD รายการ ────────────────────────────────────────────
-  const [person] = await db.select({ id: staff.id }).from(staff).limit(1);
-  const [kind] = await db.select({ id: recordKinds.id }).from(recordKinds).limit(1);
-  if (!person || !kind) { console.error("ไม่มีข้อมูลตั้งต้น"); process.exitCode = 1; return; }
+  // ฐานว่าง (CI หรือเครื่องใหม่) ให้สร้างของตั้งต้นเอง แล้วลบทิ้งตอนจบ
+  const personFixture = await ensureTestStaff();
+  const kindFixture = await ensureTestKind();
+  const person = { id: personFixture.id };
+  const kind = { id: kindFixture.id };
 
   const created = await app.inject({
     method: "POST", url: "/api/admin/records", headers: auth,
@@ -355,6 +363,8 @@ async function main(): Promise<void> {
   await db.delete(recordKinds).where(like(recordKinds.name, "[ADMIN]%"));
   await db.delete(events).where(like(events.name, "[ADMIN]%"));
   await db.delete(tags).where(like(tags.name, "[ADMIN]%"));
+  await removeTestKind(kindFixture);
+  await removeTestStaff(personFixture);
   await app.close();
 
   for (const { name, ok, detail } of results) {

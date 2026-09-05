@@ -1,0 +1,69 @@
+# ตรวจทุก push — typecheck + เทสต์ที่ไม่เรียกโมเดล
+#
+# ตั้งใจให้ **ไม่มีการ deploy อยู่ใน workflow นี้** เพราะระบบมีครูจริง ๔๙ คนใช้อยู่
+# push ที่ผิดไม่ควรขึ้น production เองโดยไม่มีคนดู · การพิมพ์ ./deploy.sh เองคือ
+# จังหวะที่คนตัดสินใจว่า "เอาขึ้นจริงนะ" ซึ่งเป็นข้อดี ไม่ใช่ความไม่สะดวก
+#
+# ผลพลอยได้ที่สำคัญ: ที่นี่ไม่ต้องเก็บกุญแจ SSH ของ VPS ไว้เป็น secret เลย
+name: ตรวจโค้ด
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    # เทสต์แตะฐานข้อมูลจริง (สร้างงาน · กระดาน · ความจำ แล้วลบทิ้ง)
+    # จึงต้องมี postgres รุ่นเดียวกับที่ใช้จริงบน VPS
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: coven
+          POSTGRES_PASSWORD: coven
+          POSTGRES_DB: coven
+        options: >-
+          --health-cmd "pg_isready -U coven -d coven"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 5432:5432
+
+    env:
+      DATABASE_URL: postgres://coven:coven@localhost:5432/coven
+      # เทสต์หน้า dashboard ต้องมีรหัสถึงจะผ่านด่านล็อกอินได้
+      ADMIN_PASSWORD: ci-test-password
+      # ไม่ตั้ง ANTHROPIC_API_KEY โดยตั้งใจ — เทสต์ชุดนี้ต้องไม่เรียกโมเดล
+      # ถ้าวันหนึ่งมีเทสต์แอบเรียก มันจะล้มที่นี่ ซึ่งเป็นสิ่งที่ต้องการ
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: ตรวจ type
+        run: pnpm -r typecheck
+
+      - name: สร้างตารางในฐานข้อมูล
+        run: pnpm --filter @coven/server db:migrate
+
+      - name: เทสต์ (ไม่เรียกโมเดล)
+        run: |
+          for t in test-agent-system test-agent-admin test-cert-agent-wiring \
+                   test-line-journey test-admin; do
+            echo "── $t ──"
+            pnpm --filter @coven/server exec tsx "src/dev/$t.ts"
+          done

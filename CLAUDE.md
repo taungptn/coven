@@ -73,6 +73,13 @@ for t in test-agent-system test-agent-admin test-cert-agent-wiring test-line-jou
 done
 ```
 
+## git กับการขึ้นเซิร์ฟเวอร์
+
+- `git push` **ไม่ได้ deploy** — GitHub Actions รันแค่ typecheck + เทสต์ (ไม่มีกุญแจ VPS อยู่ที่นั่นเลย)
+- ขึ้นจริงคือ `./deploy.sh` เท่านั้น และมันจะปฏิเสธถ้ายังมีของไม่ได้ commit หรือยังไม่ได้ push
+  — เพื่อให้ **ของที่รันบน VPS = commit ที่อยู่ใน git เสมอ** (ดูว่ารันตัวไหน: `ssh <host> cat /opt/aioffice/.deploy-sha`)
+- ทางลัดตอนไฟไหม้: `ALLOW_DIRTY=1 ./deploy.sh` และ `SKIP_TESTS=1 ./deploy.sh` — ใช้แล้วต้องตามเก็บทีหลังเสมอ
+
 ## กฎที่ห้ามฝ่าฝืน
 
 1. **ห้าม commit `.env` หรือ `data/`** — คีย์ทุกตัวและข้อมูลส่วนบุคคลของครู ๔๙ คนอยู่ในนั้น

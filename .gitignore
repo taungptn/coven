@@ -25,3 +25,6 @@ build/
 # ── ของเฉพาะเครื่อง ────────────────────────────────────────────
 .DS_Store
 .claude/settings.local.json
+
+# รอยที่ deploy.sh ทิ้งไว้บอกว่า VPS รัน commit ไหน — เกิดใหม่ทุกครั้งที่ deploy
+.deploy-sha
