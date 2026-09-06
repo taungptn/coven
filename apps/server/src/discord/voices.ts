@@ -1,0 +1,236 @@
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { REST, Routes, type Webhook } from "discord.js";
+
+import { getAgent, listAgents } from "../agents/registry.js";
+import { explicitRoute, resolveAgentForChannel } from "../db/routes.js";
+import { getDiscordClient } from "./bot.js";
+
+/**
+ * เอเจ้นท์พูดในนามใคร — สามชั้น ไล่จากดีที่สุดลงมา
+ *
+ *   ๑. **บัญชีบอทของตัวเอง** (ตั้ง DISCORD_TOKEN_<ID> ไว้) — ชื่อ รูป โปรไฟล์กดดูได้
+ *      อยู่ในรายชื่อสมาชิก และ **ตอบแบบ reply ได้** ครบทุกอย่าง
+ *   ๒. **webhook** — ได้ชื่อกับรูป แต่กดดูโปรไฟล์ไม่ได้ และ **ตอบ reply ไม่ได้**
+ *      จึงใช้เฉพาะห้องที่ถูกมอบให้ตัวนั้น (มีเรื่องเดียว reply ไม่ได้ให้อะไรเพิ่ม)
+ *   ๓. **บัญชีบอทหลัก + ป้ายชื่อ** — ใช้ได้ทุกที่ ไม่ต้องตั้งอะไรเพิ่ม
+ *
+ * **ชั้นที่ ๑ ไม่ได้กินแรมอย่างที่เอกสารออกแบบเคยประเมินไว้ (๖๐–๘๐ MB ต่อตัว)**
+ * เพราะบอทที่ **ส่งอย่างเดียว** ไม่ต้องต่อ gateway เลย ใช้แค่ REST ซึ่งเป็น HTTP client
+ * ธรรมดา ตัวที่รับข้อความยังเป็นบอทหลักตัวเดียวเหมือนเดิม — ถ้าให้ทุกตัวรับด้วย
+ * ข้อความหนึ่งข้อความจะกลายเป็นงานหลายใบ
+ */
+
+const avatarDir = join(dirname(fileURLToPath(import.meta.url)), "../admin/avatars");
+
+/**
+ * ชื่อ env ของโทเคนประจำตัว — doc-writer → DISCORD_TOKEN_DOC_WRITER
+ *
+ * อ่านจาก process.env ตรง ๆ ไม่ผ่าน schema ใน config.ts เพราะจำนวนเอเจ้นท์เปลี่ยนได้
+ * เพิ่มตัวใหม่แล้วต้องแก้ schema ด้วยคือความจำเป็นที่ไม่ควรมี
+ */
+function tokenEnvName(agentId: string): string {
+  return `DISCORD_TOKEN_${agentId.toUpperCase().replace(/-/g, "_")}`;
+}
+
+const restCache = new Map<string, REST>();
+
+/** บัญชีบอทของเอเจ้นท์ตัวนี้ ถ้าตั้งโทเคนไว้ */
+export function agentBot(agentId: string): REST | undefined {
+  const cached = restCache.get(agentId);
+  if (cached) return cached;
+
+  const token = process.env[tokenEnvName(agentId)]?.trim();
+  if (!token) return undefined;
+
+  const rest = new REST({ version: "10" }).setToken(token);
+  restCache.set(agentId, rest);
+  return rest;
+}
+
+export interface SendFile {
+  name: string;
+  /** ที่อยู่ไฟล์บนดิสก์ หรือเนื้อไฟล์ตรง ๆ (ใช้กับข้อความที่ยาวเกินลิมิต) */
+  path?: string;
+  data?: Buffer;
+}
+
+async function bytesOf(file: SendFile): Promise<Buffer> {
+  return file.data ?? (await readFile(file.path ?? ""));
+}
+
+/**
+ * ส่งด้วยบัญชีของเอเจ้นท์เอง — คืน false ถ้าไม่มีบัญชีหรือส่งไม่สำเร็จ
+ *
+ * ล้มเหลวแล้วต้องให้ผู้เรียกถอยไปทางอื่นเสมอ ห้ามให้ผลงานหายเพราะบอทตัวที่สอง
+ * ยังไม่ถูกเชิญเข้าเซิร์ฟเวอร์ หรือโทเคนหมดอายุ
+ */
+export async function sendAsAgentBot(
+  agentId: string,
+  channelId: string,
+  content: string,
+  files: SendFile[],
+  replyToId?: string | null,
+): Promise<boolean> {
+  const rest = agentBot(agentId);
+  if (!rest) return false;
+
+  try {
+    await rest.post(Routes.channelMessages(channelId), {
+      body: {
+        content,
+        ...(replyToId
+          ? {
+              message_reference: {
+                message_id: replyToId,
+                fail_if_not_exists: false,
+              },
+            }
+          : {}),
+      },
+      files: await Promise.all(
+        files.map(async (file) => ({ name: file.name, data: await bytesOf(file) })),
+      ),
+    });
+    return true;
+  } catch (error) {
+    console.error(`[discord] ส่งด้วยบัญชีของ ${agentId} ไม่สำเร็จ:`, error);
+    return false;
+  }
+}
+
+/**
+ * ตั้งชื่อกับรูปให้บอทประจำตัวตอนบูต — เจ้าของระบบแค่วางโทเคน ที่เหลือระบบทำเอง
+ *
+ * แก้เฉพาะตอนที่ต่างจริง ๆ เพราะการเปลี่ยนชื่อบอทมีเพดานสองครั้งต่อชั่วโมง
+ * ล้มเหลวก็ไม่เป็นไร บอทยังส่งข้อความได้ แค่หน้าตาไม่ตรง — เขียน log ไว้ให้รู้
+ */
+export async function setupAgentBots(): Promise<void> {
+  for (const agent of listAgents()) {
+    const rest = agentBot(agent.id);
+    if (!rest) continue;
+
+    try {
+      const me = (await rest.get(Routes.user())) as {
+        username: string;
+        avatar: string | null;
+      };
+      const patch: Record<string, unknown> = {};
+      if (me.username !== agent.name) patch.username = agent.name;
+      if (!me.avatar) {
+        const png = await readFile(join(avatarDir, `${agent.id}.png`)).catch(
+          () => undefined,
+        );
+        if (png) patch.avatar = `data:image/png;base64,${png.toString("base64")}`;
+      }
+
+      if (Object.keys(patch).length > 0) {
+        await rest.patch(Routes.user(), { body: patch });
+        console.log(`[discord] ตั้งหน้าตาบอทของ ${agent.name} แล้ว`);
+      } else {
+        console.log(`[discord] บอทของ ${agent.name} พร้อมใช้งาน`);
+      }
+    } catch (error) {
+      console.error(`[discord] ตั้งหน้าตาบอทของ ${agent.name} ไม่สำเร็จ:`, error);
+    }
+  }
+}
+
+/* ── ชั้นที่ ๒: webhook ─────────────────────────────────────── */
+
+/** webhook ที่สร้างไว้แล้ว — คีย์คือ "ห้องแม่:เอเจ้นท์" */
+const cache = new Map<string, Webhook>();
+
+export function clearWebhookCache(): void {
+  cache.clear();
+  restCache.clear();
+}
+
+export interface AgentVoice {
+  webhook: Webhook;
+  username: string;
+  /** ส่งเข้าเธรดไหน — webhook ผูกกับห้องแม่เสมอ ไม่ได้ผูกกับเธรด */
+  threadId?: string;
+}
+
+/**
+ * เอเจ้นท์ตัวนี้ "เป็นเจ้าของ" ที่ตรงนี้ไหม
+ *
+ * ตรรกะเดียวกับ discord/handlers.ts ตอนเลือกว่าใครรับงาน — ถ้าสองที่นี้ไม่ตรงกัน
+ * จะเกิดกรณีที่ตัวหนึ่งรับงานแต่อีกตัวสวมหน้ากากตอบ ซึ่งอ่านแล้วงงกว่าไม่มีหน้ากากเลย
+ */
+async function ownsPlace(
+  channelId: string,
+  parentId: string | null,
+  agentId: string,
+): Promise<boolean> {
+  const own = await explicitRoute(channelId);
+  if (own) return own === agentId;
+  return (await resolveAgentForChannel(parentId ?? channelId)) === agentId;
+}
+
+/**
+ * หา (หรือสร้าง) webhook สำหรับให้เอเจ้นท์พูดในที่นี้
+ *
+ * คืน undefined เมื่อไม่ควรใช้หน้ากาก หรือใช้ไม่ได้ — ผู้เรียกต้องถอยไปส่งแบบปกติ
+ * เสมอ ห้ามให้ข้อความหาย เพราะสิทธิ์ ManageWebhooks ที่ขาดไปไม่ควรทำให้ผลงานตกหล่น
+ */
+export async function agentVoice(
+  sourceRef: string,
+  agentId: string,
+): Promise<AgentVoice | undefined> {
+  const agent = getAgent(agentId);
+  const client = getDiscordClient();
+  if (!agent || !client) return undefined;
+
+  try {
+    const channel = await client.channels.fetch(sourceRef);
+    if (!channel || !("guild" in channel)) return undefined;
+
+    const isThread = channel.isThread();
+    const parent = isThread ? channel.parent : channel;
+    if (!parent || !("fetchWebhooks" in parent)) return undefined;
+
+    if (!(await ownsPlace(sourceRef, isThread ? channel.parentId : null, agentId))) {
+      return undefined;
+    }
+
+    const key = `${parent.id}:${agentId}`;
+    const cached = cache.get(key);
+    if (cached) {
+      return {
+        webhook: cached,
+        username: agent.name,
+        ...(isThread ? { threadId: channel.id } : {}),
+      };
+    }
+
+    // ของเดิมที่บอทตัวนี้เคยสร้างไว้ — ห้องหนึ่งมี webhook ได้ ๑๕ อัน อย่าสร้างซ้ำทุกครั้ง
+    const existing = (await parent.fetchWebhooks()).find(
+      (hook) => hook.owner?.id === client.user?.id && hook.name === agent.name,
+    );
+
+    const webhook =
+      existing ??
+      (await parent.createWebhook({
+        name: agent.name,
+        avatar: await readFile(join(avatarDir, `${agentId}.png`)).catch(
+          () => undefined,
+        ),
+        reason: `ให้ ${agent.name} พูดในนามตัวเองในห้องที่ถูกมอบให้`,
+      }));
+
+    cache.set(key, webhook);
+    return {
+      webhook,
+      username: agent.name,
+      ...(isThread ? { threadId: channel.id } : {}),
+    };
+  } catch (error) {
+    // สิทธิ์ไม่พอ · ห้องหาย · Discord ล่ม — ทั้งหมดแปลว่า "ส่งแบบปกติไปเถอะ"
+    console.error(`[discord] เตรียมหน้ากากของ ${agentId} ไม่สำเร็จ:`, error);
+    return undefined;
+  }
+}

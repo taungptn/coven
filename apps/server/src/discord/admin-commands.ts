@@ -23,7 +23,7 @@ import {
   DEFAULT_HISTORY_TURNS as HISTORY_TURNS,
 } from "../db/repo.js";
 import { enqueueTask } from "../queue/index.js";
-import { agentVoice } from "./webhooks.js";
+import { agentVoice } from "./voices.js";
 import {
   listLinkedAccounts,
   matchStaffByThaiName,

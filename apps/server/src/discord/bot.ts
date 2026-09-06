@@ -11,7 +11,7 @@ import { handleDiscordMessage } from "./handlers.js";
 import { closeProject, getProject } from "../db/projects.js";
 import { resetRoute } from "../db/routes.js";
 import { clearBursts, extendForTyping } from "./inbox.js";
-import { clearWebhookCache } from "./webhooks.js";
+import { clearWebhookCache, setupAgentBots } from "./voices.js";
 
 let client: Client | undefined;
 
@@ -85,6 +85,13 @@ export async function startDiscordBot(): Promise<void> {
 
   await instance.login(config.discord.token);
   client = instance;
+
+  /*
+   * บอทประจำตัวของเอเจ้นท์ (ถ้ามีโทเคน) — ตั้งชื่อกับรูปให้เสร็จตอนบูต
+   *
+   * ไม่ await เพราะเป็นการตกแต่ง ไม่ควรหน่วงการเปิดระบบ และล้มเหลวก็ยังส่งข้อความได้
+   */
+  void setupAgentBots();
 }
 
 export async function stopDiscordBot(): Promise<void> {

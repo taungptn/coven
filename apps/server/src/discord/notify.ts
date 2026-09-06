@@ -10,7 +10,12 @@ import { getTask } from "../db/repo.js";
 import type { MonitoredDocumentRow, TaskRow } from "../db/schema.js";
 import { listOutputFiles } from "../storage/files.js";
 import { fetchSendableChannel } from "./bot.js";
-import { agentVoice } from "./webhooks.js";
+import {
+  agentBot as agentBotFor,
+  agentVoice,
+  sendAsAgentBot,
+  type SendFile,
+} from "./voices.js";
 
 /** Discord จำกัดข้อความละ 2000 ตัวอักษร — ยาวกว่านี้ส่งเป็นไฟล์แทน */
 const DISCORD_MESSAGE_LIMIT = 2000;
@@ -66,28 +71,44 @@ async function sendResult(
   agentId: string,
   body: string,
   filenameBase: string,
-  extraFiles: AttachmentBuilder[] = [],
+  outputs: SendFile[] = [],
   replyToId?: string | null,
 ): Promise<void> {
-  const voice = await agentVoice(channelId, agentId);
-  const text = voice ? body : `${speakerLabel(agentId)}\n${body}`;
+  /*
+   * มีบัญชีของตัวเองก็ใช้เลย ไม่ต้องดูว่าเป็นเจ้าของห้องไหม
+   *
+   * บัญชีจริงตอบแบบ reply ได้ จึงไม่มีอะไรต้องแลก — ต่างจาก webhook ที่ตอบไม่ได้
+   * เลยต้องจำกัดไว้เฉพาะห้องที่มีเรื่องเดียว
+   */
+  const ownBot = Boolean(agentBotFor(agentId));
+  const voice = ownBot ? undefined : await agentVoice(channelId, agentId);
+  // พูดในนามตัวเองอยู่แล้วก็ไม่ต้องมีป้ายชื่อซ้ำ
+  const text = ownBot || voice ? body : `${speakerLabel(agentId)}\n${body}`;
 
-  const overflow =
-    text.length > DISCORD_MESSAGE_LIMIT
-      ? new AttachmentBuilder(Buffer.from(text, "utf8"), {
-          name: `${filenameBase}.md`,
-        })
-      : undefined;
-  const content = overflow
+  const tooLong = text.length > DISCORD_MESSAGE_LIMIT;
+  const content = tooLong
     ? `${text.slice(0, DISCORD_MESSAGE_LIMIT - 200)}\n\n…(ยาวเกินขีดจำกัด ดูฉบับเต็มในไฟล์แนบ)`
     : text;
-  const files = [...(overflow ? [overflow] : []), ...extraFiles];
+  const files: SendFile[] = [
+    ...(tooLong
+      ? [{ name: `${filenameBase}.md`, data: Buffer.from(text, "utf8") }]
+      : []),
+    ...outputs,
+  ];
+
+  if (ownBot && (await sendAsAgentBot(agentId, channelId, content, files, replyToId))) {
+    return;
+  }
+
+  const attachments = files.map((file) =>
+    new AttachmentBuilder(file.data ?? file.path ?? "", { name: file.name }),
+  );
 
   if (voice) {
     await voice.webhook.send({
       content,
       username: voice.username,
-      ...(files.length > 0 ? { files } : {}),
+      ...(attachments.length > 0 ? { files: attachments } : {}),
       ...(voice.threadId ? { threadId: voice.threadId } : {}),
     });
     return;
@@ -97,7 +118,7 @@ async function sendResult(
   if (!channel) return;
   await channel.send({
     content,
-    ...(files.length > 0 ? { files } : {}),
+    ...(attachments.length > 0 ? { files: attachments } : {}),
     ...replyTo(replyToId),
   });
 }
@@ -111,10 +132,10 @@ export async function notifyTaskFinished(
   if (task.source === "discord" && task.sourceRef && task.result) {
     // ไฟล์ที่ agent สร้างด้วย save_output ส่งแนบไปพร้อมคำตอบ
     const outputs = await listOutputFiles(task.rootTaskId ?? task.id);
-    const attachments = outputs
+    const attachments: SendFile[] = outputs
       .filter((file) => file.sizeBytes <= MAX_UPLOAD_BYTES)
       .slice(0, 5)
-      .map((file) => new AttachmentBuilder(file.path, { name: file.filename }));
+      .map((file) => ({ name: file.filename, path: file.path }));
 
     await sendResult(
       task.sourceRef,
