@@ -3,7 +3,11 @@ import type { Message } from "discord.js";
 import { config } from "../config.js";
 import { ensureProject } from "../db/projects.js";
 import { addTaskEvent, addTaskFile, createTask } from "../db/repo.js";
-import { listenChannels, resolveAgentForChannel } from "../db/routes.js";
+import {
+  explicitRoute,
+  listenChannels,
+  resolveAgentForChannel,
+} from "../db/routes.js";
 import { enqueueTask } from "../queue/index.js";
 import { guessMimeType, storeTaskFile } from "../storage/files.js";
 import { handleAdminCommand } from "./admin-commands.js";
@@ -72,13 +76,23 @@ async function startTaskFromBurst(messages: Message[]): Promise<void> {
   const acceptedChannels = await listenChannels();
 
   let sourceRef: string;
-  /** ห้องต้นทางจริง — thread ใช้เส้นทางของห้องแม่ ไม่ใช่ของตัว thread เอง */
+  /** ห้องที่ใช้หาว่าใครรับงาน — เธรดที่ไม่ได้ตั้งเส้นทางเองใช้ของห้องแม่ */
   let routeChannelId: string;
+  /** เธรดตั้งเส้นทางของตัวเองไว้ (สั่งเอเจ้นท์ตัวนั้นตรง ๆ) */
+  let threadAgentId: string | undefined;
 
   if (channel.isThread()) {
     if (!channel.parentId || !acceptedChannels.has(channel.parentId)) return;
     sourceRef = channel.id;
     routeChannelId = channel.parentId;
+    /*
+     * เธรดมีเส้นทางของตัวเองได้ — `/แยก กุ้บกิ้บ ...` ตั้งไว้
+     *
+     * มีไว้เพื่อสั่งผู้เชี่ยวชาญตรง ๆ โดยไม่ต้องผ่านโฟ้ดโฟ้ด งานเอกสารที่รู้อยู่แล้ว
+     * ว่าต้องการอะไร การผ่านตัวกลางคือจ่ายอีกหนึ่งเทิร์นเพื่อส่งข้อความต่อ
+     * และเพิ่มจุดที่ถ้อยคำอาจเพี้ยนหนึ่งจุดโดยไม่ได้อะไรกลับมา
+     */
+    threadAgentId = await explicitRoute(channel.id);
     /*
      * เธรด = โปรเจกต์ กล่องจึงเกิดเองตั้งแต่ข้อความแรก ไม่ต้องสั่งเปิด
      *
@@ -102,7 +116,7 @@ async function startTaskFromBurst(messages: Message[]): Promise<void> {
   const attachments = messages.flatMap((row) => [...row.attachments.values()]);
   if (input.length === 0 && attachments.length === 0) return;
 
-  const agentId = await resolveAgentForChannel(routeChannelId);
+  const agentId = threadAgentId ?? (await resolveAgentForChannel(routeChannelId));
 
   const task = await createTask({
     source: "discord",

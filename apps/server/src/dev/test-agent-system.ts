@@ -33,6 +33,7 @@ import {
   markTaskDone,
 } from "../db/repo.js";
 import {
+  explicitRoute,
   listRoutes,
   resetRoute,
   resolveAgentForChannel,
@@ -235,6 +236,37 @@ async function main(): Promise<void> {
     (await resolveAgentForChannel(ROOM)) === "fodfod" &&
       !(await listRoutes()).some((row) => row.channelId === ROOM),
     "หายจากตารางแล้ว",
+  );
+
+  /*
+   * เธรดตั้งเส้นทางของตัวเองได้ — `/แยก กุ้บกิ้บ ...` สั่งผู้เชี่ยวชาญตรงโดยไม่ผ่านโฟ้ดโฟ้ด
+   *
+   * ตัวที่ทำให้ถูกคือ explicitRoute ซึ่ง **ไม่ถอยไปค่าตั้งต้น** ถ้าใช้
+   * resolveAgentForChannel กับ id ของเธรดแทน เธรดที่ไม่ได้ตั้งเส้นทางจะได้
+   * DEFAULT_AGENT_ID ทุกครั้ง กลืนเส้นทางที่ผู้ดูแลตั้งไว้ให้ห้องแม่ทิ้งเงียบ ๆ
+   */
+  await setRoute(ROOM, "doc-writer", "ห้องทดสอบ");
+  expect(
+    "เธรดที่ยังไม่ได้ตั้งเส้นทาง ถอยไปใช้ของห้องแม่ ไม่ใช่ค่าตั้งต้น",
+    (await explicitRoute(THREAD)) === undefined &&
+      (await resolveAgentForChannel(ROOM)) === "doc-writer",
+    "ใช้ของห้องแม่",
+  );
+
+  await setRoute(THREAD, "fodfod", "เธรดทดสอบ");
+  expect(
+    "เธรดที่ตั้งเส้นทางเอง ชนะเส้นทางของห้องแม่",
+    (await explicitRoute(THREAD)) === "fodfod" &&
+      (await resolveAgentForChannel(ROOM)) === "doc-writer",
+    "เธรด → โฟ้ดโฟ้ด · ห้องแม่ → กุ้บกิ้บ",
+  );
+
+  await resetRoute(THREAD);
+  await resetRoute(ROOM);
+  expect(
+    "ลบเส้นทางของเธรดแล้วกลับไปใช้ของห้องแม่",
+    (await explicitRoute(THREAD)) === undefined,
+    "เก็บกวาดครบ",
   );
 
   // ── สิทธิ์เครื่องมือ ─────────────────────────────────────────────

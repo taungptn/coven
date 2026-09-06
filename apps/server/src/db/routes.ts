@@ -57,6 +57,26 @@ export function clearRouteCache(): void {
 }
 
 /**
+ * มีแถวเส้นทางของ id นี้อยู่จริงไหม — **ไม่ถอยไปค่าตั้งต้น**
+ *
+ * ต่างจาก `resolveAgentForChannel` ที่คืนค่าตั้งต้นเสมอเมื่อไม่เจอ ซึ่งใช้กับเธรดไม่ได้
+ * เพราะเธรดที่ไม่ได้ตั้งเส้นทางต้องถอยไปใช้ของ **ห้องแม่** ไม่ใช่ของ DEFAULT_AGENT_ID
+ * (ถ้าใช้ตัวนั้น ห้องที่ผู้ดูแลย้ายไปหาเอเจ้นท์อื่นจะถูกกลืนทิ้งทุกครั้งที่คุยในเธรด)
+ */
+export async function explicitRoute(
+  channelId: string | null | undefined,
+): Promise<string | undefined> {
+  if (!channelId) return undefined;
+  try {
+    const found = (await load()).get(channelId);
+    return found && getAgent(found) ? found : undefined;
+  } catch (error) {
+    console.error("[routes] อ่านตารางเส้นทางไม่ได้:", error);
+    return undefined;
+  }
+}
+
+/**
  * ใครรับงานจากห้องนี้
  *
  * ล้มเหลวแล้วคืนตัวตั้งต้นเสมอ — ฐานข้อมูลมีปัญหาไม่ควรทำให้สั่งงานไม่ได้

@@ -1,8 +1,8 @@
 import { ThreadAutoArchiveDuration, type Message } from "discord.js";
 
-import { requireAgent } from "../agents/registry.js";
+import { listAgents, requireAgent } from "../agents/registry.js";
 import { addNote, listNotes } from "../db/memory.js";
-import { resolveAgentForChannel } from "../db/routes.js";
+import { explicitRoute, resolveAgentForChannel, setRoute } from "../db/routes.js";
 import {
   closeProject,
   ensureProject,
@@ -103,6 +103,8 @@ export async function handleAdminCommand(
           "แม้จะสั่งค้างไว้หลายเรื่องพร้อมกัน\n\n" +
           "**คำสั่ง**\n" +
           "`/แยก <ชื่อเรื่อง>` — แตกเธรดไว้ทำเป็นโปรเจกต์\n" +
+          "`/แยก <ชื่อเอเจ้นท์> <ชื่อเรื่อง>` — แตกเธรดแล้ว**สั่งตัวนั้นตรง ๆ** ไม่ผ่านโฟ้ดโฟ้ด\n" +
+          "   เช่น `/แยก กุ้บกิ้บ คำสั่งไปราชการ ๑๑๓` — เร็วกว่าและถูกกว่าหนึ่งเทิร์น\n" +
           "`/กล่อง` — ดูว่าเธรดนี้จำอะไรไว้บ้าง\n" +
           "`/ปิด` — จบโปรเจกต์ · บันทึกหยุดถูกใช้ และให้ทบทวนว่ามีอะไรควรจำถาวร\n" +
           "`/เปิด` — เปิดกล่องกลับมาใช้ต่อ\n" +
@@ -203,6 +205,27 @@ const NOT_A_BOX =
  * มีไว้เพราะเลิกแตกเธรดอัตโนมัติแล้ว การแยกจึงต้องเป็นสิ่งที่ "สั่งเมื่อต้องการ"
  * ไม่ใช่สิ่งที่เกิดขึ้นเองทุกครั้งแล้วต้องทนอยู่กับมัน
  */
+/**
+ * หาเอเจ้นท์จากคำแรกที่ผู้ใช้พิมพ์ — ชื่อไทย · ชื่ออังกฤษ · id
+ *
+ * ไม่ตรงใครก็คืน undefined แล้วให้คำนั้นเป็นส่วนหนึ่งของชื่อเรื่องตามเดิม
+ * ดีกว่าเดาว่าน่าจะหมายถึงใคร แล้วเปิดเธรดให้คนที่ผู้ใช้ไม่ได้เรียก
+ *
+ * ตัดตัวที่ผูกกับช่องทางเดียวออก (น้องมุดสังอยู่กับ LINE) — เปิดเธรดให้มันใน Discord
+ * ได้เธรดที่ไม่มีใครตอบ
+ */
+function agentByName(word: string): string | undefined {
+  const key = word.trim().toLowerCase();
+  if (key.length === 0) return undefined;
+  return listAgents().find(
+    (agent) =>
+      !agent.internalOnly &&
+      (agent.id.toLowerCase() === key ||
+        agent.name.toLowerCase() === key ||
+        (agent.nameEn ?? "").toLowerCase() === key),
+  )?.id;
+}
+
 async function replyNewThread(message: Message, title: string): Promise<void> {
   if (message.channel.isThread()) {
     await message.reply("อยู่ในเธรดอยู่แล้วครับ — เธรดนี้แยกจากห้องเรียบร้อย");
@@ -213,11 +236,17 @@ async function replyNewThread(message: Message, title: string): Promise<void> {
     await message.reply("ที่นี่แตกเธรดไม่ได้ครับ");
     return;
   }
-  const name = title.trim() || "คุยแยก";
+  // คำแรกอาจเป็นชื่อเอเจ้นท์ที่อยากสั่งตรง — ที่เหลือคือชื่อเรื่อง
+  const [firstWord = "", ...restWords] = title.trim().split(/\s+/);
+  const agentId = agentByName(firstWord);
+  const name = (agentId ? restWords.join(" ") : title).trim() || "คุยแยก";
+
   const thread = await message.startThread({
     name: name.length > 90 ? `${name.slice(0, 89)}…` : name,
     autoArchiveDuration: ThreadAutoArchiveDuration.OneDay,
   });
+
+  if (agentId) await setRoute(thread.id, agentId, name);
   /*
    * เปิดกล่องให้เลยตั้งแต่ตรงนี้ ไม่รอข้อความแรก
    *
@@ -226,8 +255,11 @@ async function replyNewThread(message: Message, title: string): Promise<void> {
    */
   await ensureProject(thread.id, name);
   await thread.send(
-    `แยกเรื่อง "${name}" มาคุยที่นี่ครับ — พิมพ์ต่อได้เลย ` +
-      "ผมรู้อยู่แล้วว่าเธรดนี้เรื่องอะไร ไม่ต้องเล่าซ้ำ",
+    agentId
+      ? `แยกเรื่อง "${name}" มาที่นี่ครับ — **${requireAgent(agentId).name}** รับงานในเธรดนี้โดยตรง ` +
+        "สั่งได้เลยไม่ต้องผ่านผม"
+      : `แยกเรื่อง "${name}" มาคุยที่นี่ครับ — พิมพ์ต่อได้เลย ` +
+        "ผมรู้อยู่แล้วว่าเธรดนี้เรื่องอะไร ไม่ต้องเล่าซ้ำ",
   );
 }
 
@@ -319,8 +351,16 @@ async function replyProjectStatus(message: Message): Promise<void> {
     return;
   }
   const notes = await listProjectNotes(ref);
+  // ใครรับงานตรงนี้ — เธรดตั้งเส้นทางเองได้ ต้องเห็นด้วยตาว่ากำลังคุยกับใคร
+  const answering = requireAgent(
+    (await explicitRoute(ref)) ??
+      (await resolveAgentForChannel(
+        message.channel.isThread() ? message.channel.parentId : message.channel.id,
+      )),
+  );
   await message.reply(
-    `กล่องนี้: **${project.status === "open" ? "เปิดอยู่" : "ปิดแล้ว"}**\n` +
+    `ผู้รับงานที่นี่: **${answering.name}**\n` +
+      `กล่องนี้: **${project.status === "open" ? "เปิดอยู่" : "ปิดแล้ว"}**\n` +
       `บันทึกในกล่อง ${notes.length} ข้อ` +
       (project.status === "closed" ? " (ปิดแล้วจึงไม่ถูกแนบ แต่ยังไม่ได้ลบ)" : "") +
       "\n" +
