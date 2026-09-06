@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { getAgent, getBaseAgent, listAgents } from "../agents/registry.js";
 import { isEditableSkill, loadSkill, readSkillFile } from "../agents/skills.js";
+import { listDiscordChannels } from "../discord/bot.js";
 import {
   closeProject,
   deleteProject,
@@ -608,6 +609,8 @@ export async function registerAgentAdminApi(app: FastifyInstance): Promise<void>
   app.get("/api/admin/routes", async (request, reply) => {
     if (!requireAdmin(request, reply)) return reply;
     return reply.send({
+      // ห้องที่บอทเห็นจริง — ให้เลือกจากรายการแทนการคัดลอก id มากรอกเอง
+      discordChannels: listDiscordChannels(),
       routes: await listRoutes(),
       agents: listAgents().map((agent) => ({
         id: agent.id,

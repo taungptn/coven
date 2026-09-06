@@ -103,6 +103,38 @@ export async function stopDiscordBot(): Promise<void> {
   client = undefined;
 }
 
+export interface DiscordChannelOption {
+  id: string;
+  name: string;
+  /** ห้องอยู่ใต้หมวดไหน — ช่วยให้เลือกถูกเมื่อชื่อห้องซ้ำกัน */
+  category: string | null;
+}
+
+/**
+ * ห้องข้อความทั้งหมดที่บอทเห็น — ให้หน้า dashboard เอาไปทำเป็นตัวเลือก
+ *
+ * มีไว้เพื่อไม่ให้ต้องคัดลอก id ห้องจาก Discord มากรอกเอง ซึ่งเป็นขั้นตอนที่
+ * ต้องเปิดโหมดนักพัฒนาก่อนถึงจะทำได้ และพิมพ์ผิดทีก็เงียบไปเลยไม่มีอะไรฟ้อง
+ * (ห้องที่ตั้งค่าไว้แล้วถูกลบทิ้งก็เข้าข่ายเดียวกัน — id ยังอยู่แต่ไม่มีห้องแล้ว)
+ */
+export function listDiscordChannels(): DiscordChannelOption[] {
+  const ready = getDiscordClient();
+  if (!ready) return [];
+
+  const out: DiscordChannelOption[] = [];
+  for (const guild of ready.guilds.cache.values()) {
+    for (const channel of guild.channels.cache.values()) {
+      if (!channel.isTextBased() || channel.isThread()) continue;
+      out.push({
+        id: channel.id,
+        name: channel.name,
+        category: "parent" in channel ? (channel.parent?.name ?? null) : null,
+      });
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, "th"));
+}
+
 /** ดึงห้องที่ส่งข้อความได้ตาม id — คืน undefined ถ้าไม่มีหรือส่งไม่ได้ */
 export async function fetchSendableChannel(
   channelId: string | undefined,

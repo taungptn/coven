@@ -2355,6 +2355,12 @@ const AG_TABS = [
   ["work", "ผลงาน/ทดลอง"],
 ];
 
+/** ชื่อห้องจริงจาก Discord — ไม่เจอแปลว่าห้องถูกลบไปแล้ว */
+function chanName(routing, id) {
+  const found = (routing.discordChannels || []).find((c) => c.id === id);
+  return found ? "#" + found.name : "";
+}
+
 function agAvatar(id, name) {
   return '<div class="pic"><img src="/admin/avatar/' + encodeURIComponent(id) + '.png" alt="" '
     + "onerror=\"this.replaceWith(Object.assign(document.createElement('span'),"
@@ -2366,6 +2372,9 @@ async function showAgents() {
   if (id) return showAgentDetail(id);
 
   const [list, routing] = await Promise.all([api("/agents"), api("/routes")]);
+  // ห้องที่ยังไม่ได้ตั้งเส้นทาง — เอาไว้ให้เลือกในช่อง "เพิ่มห้อง"
+  const taken = new Set(routing.routes.map((r) => r.channelId));
+  const free = (routing.discordChannels || []).filter((c) => !taken.has(c.id));
 
   $("#main").innerHTML =
     '<p class="muted" style="margin-top:0">ค่าเริ่มต้นของทุกตัวอยู่ในโค้ด หน้านี้แก้ทับได้'
@@ -2389,12 +2398,16 @@ async function showAgents() {
     + "</div>"
     + '<h3 style="margin:22px 0 6px">ห้อง Discord → เอเจ้นท์ที่รับงาน</h3>'
     + '<p class="muted" style="margin:0 0 10px">บอทฟังเฉพาะห้องที่อยู่ในตารางนี้'
-    + " เพิ่มห้องแล้วมีผลทันที ไม่ต้องแก้ .env และไม่ต้องรีสตาร์ต</p>"
+    + " เพิ่มห้องแล้วมีผลทันที ไม่ต้องแก้ .env และไม่ต้องรีสตาร์ต<br>"
+    + "สร้างห้องใหม่ใน Discord แล้วรีเฟรชหน้านี้ ห้องจะโผล่ในช่องให้เลือกเอง</p>"
     + '<table><thead><tr><th style="width:34%">ห้อง</th><th>เอเจ้นท์ที่รับงาน</th>'
     + '<th style="width:120px"></th></tr></thead><tbody id="routeRows">'
     + routing.routes.map((r) =>
-        "<tr><td><div>" + esc(r.label || "(ไม่ได้ตั้งชื่อ)") + "</div>"
-        + '<div class="muted">' + esc(r.channelId) + "</div></td>"
+        "<tr><td><div>" + esc(chanName(routing, r.channelId) || r.label || "(ไม่ได้ตั้งชื่อ)") + "</div>"
+        + '<div class="muted">' + esc(r.channelId)
+        /* id ที่ไม่ตรงกับห้องไหนเลย = ห้องถูกลบทิ้งไปแล้ว ต้องบอก ไม่งั้นดูเหมือนใช้ได้อยู่ */
+        + (chanName(routing, r.channelId) ? "" : " · ⚠ ไม่พบห้องนี้ใน Discord แล้ว")
+        + "</div></td>"
         + '<td><select data-route="' + esc(r.channelId) + '">'
         + routing.agents.filter((a) => !a.internalOnly).map((a) =>
             '<option value="' + esc(a.id) + '"' + (a.id === r.agentId ? " selected" : "")
@@ -2406,14 +2419,28 @@ async function showAgents() {
         + "</td></tr>").join("")
     + "</tbody></table>"
     + '<div class="bar" style="margin-top:10px">'
-    + '<input id="newRoomId" placeholder="id ของห้อง Discord" style="width:230px">'
-    + '<input id="newRoomLabel" placeholder="ชื่อห้องไว้ให้คนอ่าน" style="width:200px">'
+    /*
+     * เลือกห้องจากรายการที่บอทเห็นจริง ไม่ใช่กรอก id เอง
+     *
+     * การคัดลอก id จาก Discord ต้องเปิดโหมดนักพัฒนาก่อน และพิมพ์ผิดทีก็เงียบไปเลย
+     * — ห้องที่ตั้งไว้แล้วถูกลบทิ้งก็เข้าข่ายเดียวกัน ยังไม่มีอะไรฟ้องจนกว่าจะสั่งงานแล้วเงียบ
+     */
+    + (free.length > 0
+        ? '<select id="newRoomId" style="min-width:220px">'
+          + free.map((c) =>
+              '<option value="' + esc(c.id) + '">#' + esc(c.name)
+              + (c.category ? " · " + esc(c.category) : "") + "</option>").join("")
+          + "</select>"
+        : '<input id="newRoomId" placeholder="id ของห้อง Discord" style="width:230px">')
     + '<select id="newRoomAgent">'
     + routing.agents.filter((a) => !a.internalOnly).map((a) =>
         '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("")
     + "</select>"
-    + '<button class="btn sm" id="addRoom">เพิ่มห้อง</button>'
-    + '<span class="muted" id="routeMsg"></span></div>'
+    + '<button class="btn sm" id="addRoom">ให้บอทฟังห้องนี้</button>'
+    + '<span class="muted" id="routeMsg">'
+    + (free.length === 0 && (routing.discordChannels || []).length > 0
+        ? "ทุกห้องที่บอทเห็นถูกตั้งค่าไว้หมดแล้ว" : "")
+    + "</span></div>"
     + '<div class="bar" style="margin-top:22px">'
     + '<button class="btn ghost sm" data-go="projects" id="goProjects">ดูกล่องโปรเจกต์</button>'
     + '<span class="muted">เธรดที่เปิดค้างไว้ และบันทึกที่สะสมอยู่ในนั้น</span></div>';
