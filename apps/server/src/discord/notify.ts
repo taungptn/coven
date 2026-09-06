@@ -147,12 +147,21 @@ export async function notifyTaskFinished(
     );
   }
 
-  const updates = await fetchSendableChannel(config.discord.channels.jobUpdates);
-  if (updates) {
+  /*
+   * ห้องรายงานค่าใช้จ่าย — **ใครใช้เงิน คนนั้นรายงาน**
+   *
+   * เดิมทุกบรรทัดส่งด้วยบอทหลักแล้วเขียน id ของเอเจ้นท์ไว้ในข้อความ อ่านแล้วต้องไล่
+   * ทีละบรรทัดว่าใครเป็นคนใช้ · ให้แต่ละตัวรายงานด้วยบัญชีตัวเองแล้วรูปกับชื่อ
+   * ทำหน้าที่นั้นแทน กวาดตาทีเดียวก็เห็นว่าเงินหมดไปกับใคร
+   */
+  if (config.discord.channels.jobUpdates) {
     const cost = info.costUsd.toFixed(4);
-    await updates.send(
-      `✅ งานเสร็จ \`${task.id.slice(0, 8)}\` — ${task.agentId} · ${info.model} · $${cost}` +
+    await sendResult(
+      config.discord.channels.jobUpdates,
+      task.agentId,
+      `✅ งานเสร็จ \`${task.id.slice(0, 8)}\` — ${info.model} · $${cost}` +
         (info.toolCalls > 0 ? ` · ใช้ tool ${info.toolCalls} ครั้ง` : ""),
+      `usage-${task.id.slice(0, 8)}`,
     );
   }
 }

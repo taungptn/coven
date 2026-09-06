@@ -95,7 +95,7 @@ async function main(): Promise<void> {
     source: "cli",
     sourceRef: THREAD,
     parentTaskId: parent.id,
-    agentId: "doc-writer",
+    agentId: "gubgib",
     input: "ทดสอบงานลูก",
     stage: "ร่างหนังสือ",
   });
@@ -187,7 +187,7 @@ async function main(): Promise<void> {
     THREAD,
     grandchild.id,
     10,
-    "doc-writer",
+    "gubgib",
   );
   expect(
     "ประวัติกรองด้วย agentId — ไม่เอาคำพูดของตัวอื่นมาเป็นของตัวเอง",
@@ -209,10 +209,10 @@ async function main(): Promise<void> {
     "ค่าตั้งต้นไม่เปลี่ยน",
   );
 
-  await setRoute(ROOM, "doc-writer", "ห้องทดสอบ");
+  await setRoute(ROOM, "gubgib", "ห้องทดสอบ");
   expect(
     "แก้เส้นทางแล้วมีผลทันที",
-    (await resolveAgentForChannel(ROOM)) === "doc-writer",
+    (await resolveAgentForChannel(ROOM)) === "gubgib",
     "ห้องทดสอบ → กุ้บกิ้บ",
   );
 
@@ -245,11 +245,11 @@ async function main(): Promise<void> {
    * resolveAgentForChannel กับ id ของเธรดแทน เธรดที่ไม่ได้ตั้งเส้นทางจะได้
    * DEFAULT_AGENT_ID ทุกครั้ง กลืนเส้นทางที่ผู้ดูแลตั้งไว้ให้ห้องแม่ทิ้งเงียบ ๆ
    */
-  await setRoute(ROOM, "doc-writer", "ห้องทดสอบ");
+  await setRoute(ROOM, "gubgib", "ห้องทดสอบ");
   expect(
     "เธรดที่ยังไม่ได้ตั้งเส้นทาง ถอยไปใช้ของห้องแม่ ไม่ใช่ค่าตั้งต้น",
     (await explicitRoute(THREAD)) === undefined &&
-      (await resolveAgentForChannel(ROOM)) === "doc-writer",
+      (await resolveAgentForChannel(ROOM)) === "gubgib",
     "ใช้ของห้องแม่",
   );
 
@@ -257,7 +257,7 @@ async function main(): Promise<void> {
   expect(
     "เธรดที่ตั้งเส้นทางเอง ชนะเส้นทางของห้องแม่",
     (await explicitRoute(THREAD)) === "fodfod" &&
-      (await resolveAgentForChannel(ROOM)) === "doc-writer",
+      (await resolveAgentForChannel(ROOM)) === "gubgib",
     "เธรด → โฟ้ดโฟ้ด · ห้องแม่ → กุ้บกิ้บ",
   );
 
@@ -308,7 +308,7 @@ async function main(): Promise<void> {
 
   // ── ความจำรายตัว ───────────────────────────────────────────────
   const pendingNote = await addNote({
-    agentId: "doc-writer",
+    agentId: "gubgib",
     title: "สำนวนที่ผู้อำนวยการชอบ",
     body: "ขึ้นต้นด้วย 'ด้วยโรงเรียน...' ไม่ใช้ 'เนื่องด้วย'",
     sourceTaskId: child.id,
@@ -320,14 +320,14 @@ async function main(): Promise<void> {
   );
   expect(
     "โน้ตที่ยังไม่อนุมัติ ไม่ถูกแนบเข้างาน",
-    (await attachableNotes("doc-writer")).every(
+    (await attachableNotes("gubgib")).every(
       (note) => note.id !== pendingNote.id,
     ),
     "ยังไม่ถึงมือโมเดล",
   );
 
   await approveNote(pendingNote.id);
-  const attached = await attachableNotes("doc-writer");
+  const attached = await attachableNotes("gubgib");
   expect(
     "อนุมัติแล้วถูกแนบ",
     attached.some((note) => note.id === pendingNote.id),
@@ -347,13 +347,13 @@ async function main(): Promise<void> {
   );
 
   const replacement = await addNote({
-    agentId: "doc-writer",
+    agentId: "gubgib",
     title: "สำนวนที่ผู้อำนวยการชอบ (ฉบับปรับปรุง)",
     body: "ขึ้นต้นด้วย 'ด้วยโรงเรียน...' และลงท้ายด้วย 'จึงเรียนมาเพื่อโปรดพิจารณา'",
     replacesId: pendingNote.id,
   });
   await approveNote(replacement.id);
-  const afterReplace = await listNotes("doc-writer");
+  const afterReplace = await listNotes("gubgib");
   expect(
     "โน้ตที่ถูกเขียนทับเข้ากรุตอนอนุมัติตัวใหม่ ไม่ถูกลบทิ้ง",
     afterReplace.find((note) => note.id === pendingNote.id)?.status ===
@@ -362,12 +362,12 @@ async function main(): Promise<void> {
   );
   expect(
     "โน้ตที่เข้ากรุแล้วไม่ถูกแนบอีก",
-    (await attachableNotes("doc-writer")).every(
+    (await attachableNotes("gubgib")).every(
       (note) => note.id !== pendingNote.id,
     ),
     "เหลือเฉพาะฉบับปรับปรุง",
   );
-  const rendered2 = renderNotes(await attachableNotes("doc-writer"));
+  const rendered2 = renderNotes(await attachableNotes("gubgib"));
   expect(
     "ข้อความที่แนบมีรหัสให้อ้างตอนเขียนทับ",
     rendered2.includes(replacement.id.slice(0, 8)),

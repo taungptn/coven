@@ -64,7 +64,7 @@ pnpm --filter @coven/server db:migrate   # รัน migration
 pnpm -r typecheck                            # ตรวจ type ทั้ง workspace
 ./deploy.sh                                  # typecheck + เทสต์ + ส่งขึ้น VPS + rebuild
 ./deploy.sh --logs                           # ดู log สดบน VPS
-./set-agent-token.sh doc-writer              # ตั้งโทเคนบอทประจำตัวบน VPS (ถามโทเคนให้เอง)
+./set-agent-token.sh gubgib              # ตั้งโทเคนบอทประจำตัวบน VPS (ถามโทเคนให้เอง)
 ```
 
 เทสต์ (ไม่เรียกโมเดล ไม่เสียเงิน — รันได้ตลอด):

@@ -1,7 +1,7 @@
 import type { AgentDefinition } from "../types.js";
 
-export const docWriter: AgentDefinition = {
-  id: "doc-writer",
+export const gubgib: AgentDefinition = {
+  id: "gubgib",
   name: "กุ้บกิ้บ",
   nameEn: "Gubgib",
   description:

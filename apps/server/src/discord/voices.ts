@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { REST, Routes, type Webhook } from "discord.js";
 
-import { getAgent, listAgents } from "../agents/registry.js";
+import { DEFAULT_AGENT_ID, getAgent, listAgents } from "../agents/registry.js";
+import { config } from "../config.js";
 import { explicitRoute, resolveAgentForChannel } from "../db/routes.js";
 import { getDiscordClient } from "./bot.js";
 
@@ -26,7 +27,7 @@ import { getDiscordClient } from "./bot.js";
 const avatarDir = join(dirname(fileURLToPath(import.meta.url)), "../admin/avatars");
 
 /**
- * ชื่อ env ของโทเคนประจำตัว — doc-writer → DISCORD_TOKEN_DOC_WRITER
+ * ชื่อ env ของโทเคนประจำตัว — gubgib → DISCORD_TOKEN_GUBGIB
  *
  * อ่านจาก process.env ตรง ๆ ไม่ผ่าน schema ใน config.ts เพราะจำนวนเอเจ้นท์เปลี่ยนได้
  * เพิ่มตัวใหม่แล้วต้องแก้ schema ด้วยคือความจำเป็นที่ไม่ควรมี
@@ -37,12 +38,20 @@ function tokenEnvName(agentId: string): string {
 
 const restCache = new Map<string, REST>();
 
-/** บัญชีบอทของเอเจ้นท์ตัวนี้ ถ้าตั้งโทเคนไว้ */
+/**
+ * บัญชีบอทของเอเจ้นท์ตัวนี้
+ *
+ * ตัวตั้งต้น (โฟ้ดโฟ้ด) **เป็นเจ้าของบัญชีบอทหลักอยู่แล้ว** จึงไม่ต้องตั้งโทเคนแยก —
+ * และเมื่อถือว่ามันมีบัญชีของตัวเอง ข้อความของมันก็ไม่ต้องติดป้ายชื่อซ้ำอีก
+ * (ชื่อบัญชีคือชื่อมันอยู่แล้ว การเขียน "**โฟ้ดโฟ้ด**" นำหน้าจึงเป็นการพูดชื่อตัวเองสองรอบ)
+ */
 export function agentBot(agentId: string): REST | undefined {
   const cached = restCache.get(agentId);
   if (cached) return cached;
 
-  const token = process.env[tokenEnvName(agentId)]?.trim();
+  const token =
+    process.env[tokenEnvName(agentId)]?.trim() ??
+    (agentId === DEFAULT_AGENT_ID ? config.discord.token : undefined);
   if (!token) return undefined;
 
   const rest = new REST({ version: "10" }).setToken(token);
@@ -139,6 +148,9 @@ export async function setupAgentBots(): Promise<void> {
        * เงียบ ๆ ทำให้คนตั้งค่านึกว่าตัวเองทำผิดที่อื่น (เสียเวลาไปแล้วหนึ่งรอบ
        * กับความเงียบแบบเดียวกันตอนสิทธิ์ webhook ไม่พอ)
        */
+      // ตัวตั้งต้นคือบอทที่กำลังรันอยู่ ไม่ต้องเช็คว่าถูกเชิญไหม
+      if (agent.id === DEFAULT_AGENT_ID) continue;
+
       const guilds = (await rest.get(Routes.userGuilds())) as unknown[];
       console.log(
         guilds.length > 0

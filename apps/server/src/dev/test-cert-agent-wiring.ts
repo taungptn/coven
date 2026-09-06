@@ -105,8 +105,8 @@ async function main(): Promise<void> {
     description.includes("moodsan") ? "ยังเห็นอยู่" : "ซ่อนเรียบร้อย",
   );
   expect(
-    "delegate ยังเห็น doc-writer ตามเดิม",
-    description.includes("doc-writer"),
+    "delegate ยังเห็น gubgib ตามเดิม",
+    description.includes("gubgib"),
     "ไม่กระทบ agent เดิม",
   );
 

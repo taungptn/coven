@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ตั้งโทเคนบอทประจำตัวของเอเจ้นท์บน VPS
 #
-#   ./set-agent-token.sh doc-writer      ตั้ง/เปลี่ยนโทเคน
-#   ./set-agent-token.sh doc-writer --ลบ  เอาออก กลับไปใช้บอทหลัก
+#   ./set-agent-token.sh gubgib      ตั้ง/เปลี่ยนโทเคน
+#   ./set-agent-token.sh gubgib --ลบ  เอาออก กลับไปใช้บอทหลัก
 #
 # ทำไมต้องมีสคริปต์นี้: .env อยู่บน VPS เท่านั้น (deploy.sh ไม่ซิงก์ให้ เพราะค่าบน
 # เครื่องกับบน VPS ต่างกัน) การแก้ด้วยมือต้อง ssh เข้าไปเปิด editor ซึ่งพลาดง่าย
@@ -29,12 +29,12 @@ restart_app() {
 
 AGENT="${1:-}"
 if [ -z "$AGENT" ]; then
-  echo "ใช้แบบนี้:  ./set-agent-token.sh doc-writer"
-  echo "เอาออก:     ./set-agent-token.sh doc-writer --ลบ"
+  echo "ใช้แบบนี้:  ./set-agent-token.sh gubgib"
+  echo "เอาออก:     ./set-agent-token.sh gubgib --ลบ"
   exit 1
 fi
 
-# doc-writer -> DISCORD_TOKEN_DOC_WRITER (ต้องตรงกับ tokenEnvName ใน discord/voices.ts)
+# gubgib -> DISCORD_TOKEN_GUBGIB (ต้องตรงกับ tokenEnvName ใน discord/voices.ts)
 KEY="DISCORD_TOKEN_$(printf '%s' "$AGENT" | tr '[:lower:]-' '[:upper:]_')"
 
 #

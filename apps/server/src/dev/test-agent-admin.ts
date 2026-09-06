@@ -304,12 +304,12 @@ async function main(): Promise<void> {
 
   // ── ความจำ: เพิ่ม อนุมัติ ปักหมุด ลบ ─────────────────────────────
   const added = (
-    await call("POST", "/api/admin/agents/doc-writer/notes", {
+    await call("POST", "/api/admin/agents/gubgib/notes", {
       title: "[TEST] สำนวนที่ชอบ",
       body: "ทดสอบจากสคริปต์",
     })
   ).json();
-  const withNote = (await call("GET", "/api/admin/agents/doc-writer")).json();
+  const withNote = (await call("GET", "/api/admin/agents/gubgib")).json();
   const mine = withNote.notes.find((n: { id: string }) => n.id === added.id);
   expect(
     "โน้ตที่เจ้าของระบบเขียนเอง อนุมัติแล้วในตัว",
@@ -317,7 +317,7 @@ async function main(): Promise<void> {
     `status=${mine?.status}`,
   );
   await call("PATCH", `/api/admin/notes/${added.id}`, { pinned: true });
-  const pinned = (await call("GET", "/api/admin/agents/doc-writer")).json();
+  const pinned = (await call("GET", "/api/admin/agents/gubgib")).json();
   expect(
     "ปักหมุดได้",
     pinned.notes.find((n: { id: string }) => n.id === added.id)?.pinned === true,
@@ -329,7 +329,7 @@ async function main(): Promise<void> {
   // ── ตารางเส้นทาง ────────────────────────────────────────────────
   const room = `test-room-${Date.now()}`;
   await call("PATCH", `/api/admin/routes/${room}`, {
-    agentId: "doc-writer",
+    agentId: "gubgib",
     label: "[TEST] ห้องทดสอบ",
   });
   const routed = (await call("GET", "/api/admin/routes")).json();
@@ -337,7 +337,7 @@ async function main(): Promise<void> {
     "เพิ่มเส้นทางจากหน้าเว็บได้",
     routed.routes.some(
       (r: { channelId: string; agentId: string }) =>
-        r.channelId === room && r.agentId === "doc-writer",
+        r.channelId === room && r.agentId === "gubgib",
     ),
     `${routed.routes.length} เส้นทาง`,
   );
@@ -360,7 +360,7 @@ async function main(): Promise<void> {
   const child = await createTask({
     source: "cli",
     parentTaskId: parent.id,
-    agentId: "doc-writer",
+    agentId: "gubgib",
     input: "[TEST] ขั้นที่สอง",
     stage: "ร่างหนังสือ",
   });

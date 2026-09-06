@@ -1,6 +1,6 @@
 import { applyOverride } from "../db/agent-config.js";
 import { moodsan } from "./definitions/moodsan.js";
-import { docWriter } from "./definitions/doc-writer.js";
+import { gubgib } from "./definitions/gubgib.js";
 import { fodfod } from "./definitions/fodfod.js";
 import type { AgentDefinition } from "./types.js";
 
@@ -11,7 +11,7 @@ import type { AgentDefinition } from "./types.js";
  * ส่งต่อให้ผู้เชี่ยวชาญ — เพิ่ม agent ใหม่ที่นี่แล้วโฟ้ดโฟ้ดจะเห็นเองอัตโนมัติ
  * เพราะคำอธิบาย tool delegate สร้างจากรายชื่อในนี้
  */
-const AGENTS: AgentDefinition[] = [fodfod, docWriter, moodsan];
+const AGENTS: AgentDefinition[] = [fodfod, gubgib, moodsan];
 
 /** agent ที่รับงานจากผู้ใช้เป็นด่านแรกเสมอ */
 export const DEFAULT_AGENT_ID = fodfod.id;
