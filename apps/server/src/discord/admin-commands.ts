@@ -23,6 +23,7 @@ import {
   DEFAULT_HISTORY_TURNS as HISTORY_TURNS,
 } from "../db/repo.js";
 import { enqueueTask } from "../queue/index.js";
+import { agentVoice } from "./webhooks.js";
 import {
   listLinkedAccounts,
   matchStaffByThaiName,
@@ -91,6 +92,17 @@ export async function handleAdminCommand(
       await replyHandOver(message, argument);
       return true;
 
+    /*
+     * `/คืน` เป็นคำสั่งของตัวเอง ไม่ใช่แค่ `/มอบ คืน`
+     *
+     * เจ้าของระบบพิมพ์ `/คืน โฟ้ดโฟ้ด` เองสองครั้งตอนอยากย้ายกลับ แล้วมันไม่ใช่คำสั่ง
+     * จึงไหลไปเป็นงานของเอเจ้นท์ — ชื่อคำสั่งที่คนเอื้อมไปหาเองคือชื่อที่ถูก
+     * ต่อท้ายด้วยชื่อใครก็ได้ ไม่สนใจ เพราะ "คืน" มีความหมายเดียว
+     */
+    case "/คืน":
+      await replyHandOver(message, "คืน");
+      return true;
+
     case "/จด":
       await replyRemember(message, argument);
       return true;
@@ -117,7 +129,7 @@ export async function handleAdminCommand(
           "`/แยก <ชื่อเอเจ้นท์> <ชื่อเรื่อง>` — แตกเธรดแล้ว**สั่งตัวนั้นตรง ๆ** ไม่ผ่านโฟ้ดโฟ้ด\n" +
           "   เช่น `/แยก กุ้บกิ้บ คำสั่งไปราชการ ๑๑๓` — เร็วกว่าและถูกกว่าหนึ่งเทิร์น\n" +
           "`/กล่อง` — ดูว่าเธรดนี้จำอะไรไว้บ้าง · `/กล่อง ทั้งหมด` — กล่องที่เปิดค้างอยู่ทุกอัน\n" +
-          "`/มอบ <ชื่อเอเจ้นท์>` — ให้ตัวนั้นรับงานที่นี่ตั้งแต่นี้ไป · `/มอบ คืน` — กลับค่าเดิม\n" +
+          "`/มอบ <ชื่อเอเจ้นท์>` — ให้ตัวนั้นรับงานที่นี่ตั้งแต่นี้ไป · `/คืน` — กลับค่าเดิม\n" +
           "`/ปิด` — จบโปรเจกต์ · บันทึกหยุดถูกใช้ และให้ทบทวนว่ามีอะไรควรจำถาวร\n" +
           "`/เปิด` — เปิดกล่องกลับมาใช้ต่อ\n" +
           "`/ลืม` `/ลืม ปิด` — ไม่เอาความจำถาวรของเอเจ้นท์มาใช้ในเธรดนี้\n" +
@@ -386,10 +398,30 @@ async function replyHandOver(message: Message, name: string): Promise<void> {
     return;
   }
 
-  await setRoute(here, agentId, inThread ? message.channel.name : null);
+  // ป้ายชื่อไว้ให้คนอ่านในหน้า /admin/agents — ห้องใส่ # นำหน้าให้รู้ว่าเป็นห้อง
+  const channel = message.channel;
+  const label = channel.isThread()
+    ? channel.name
+    : "name" in channel && channel.name
+      ? `#${channel.name}`
+      : null;
+  await setRoute(here, agentId, label);
+
+  /*
+   * ลองสวมหน้ากากทันทีแล้วบอกผลเลย
+   *
+   * ถ้าบอทไม่มีสิทธิ์ Manage Webhooks ระบบจะถอยไปใช้ชื่อบัญชีบอทเงียบ ๆ ซึ่งถูก
+   * ในแง่ว่างานไม่หาย แต่ผิดในแง่ที่คนสั่งไม่มีทางรู้ว่าทำไมรูปไม่เปลี่ยน —
+   * เคยเสียเวลาไปหนึ่งรอบกับเรื่องนี้มาแล้ว
+   */
+  const voice = await agentVoice(here, agentId);
   await message.reply(
-    `**${requireAgent(agentId).name}** รับงาน${place}ตั้งแต่นี้ไปครับ — พิมพ์สั่งได้เลย\n` +
-      "อยากกลับไปเหมือนเดิมพิมพ์ `/มอบ คืน`",
+    `**${requireAgent(agentId).name}** รับงาน${place}ตั้งแต่นี้ไปครับ — พิมพ์สั่งได้เลย` +
+      (voice
+        ? " และจะตอบในชื่อกับรูปของตัวเอง"
+        : "\n⚠️ แต่จะยังขึ้นเป็นชื่อบอทอยู่ เพราะบอทไม่มีสิทธิ์ **Manage Webhooks**" +
+          " ในห้องนี้ — เปิดที่ Server Settings → Roles → role ของบอท") +
+      "\nอยากกลับไปเหมือนเดิมพิมพ์ `/คืน`",
   );
 }
 
