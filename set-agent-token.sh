@@ -16,6 +16,17 @@ HOST="${AIOFFICE_HOST:-root@165.232.171.65}"
 REMOTE_DIR=/opt/aioffice
 COMPOSE="docker compose -f docker-compose.prod.yml"
 
+#
+# ต้อง --force-recreate ไม่ใช่แค่ up -d
+#
+# up -d เฉย ๆ จะไม่ทำอะไรเลยเมื่อ config ของ compose ไม่เปลี่ยน (ค่าใน .env ที่แอปอ่านเอง
+# ไม่นับเป็นการเปลี่ยน) แอปจึงไม่ได้อ่านค่าใหม่ · force-recreate ยังผูก mount ใหม่ให้ด้วย
+# เผื่อกรณีที่ inode เคยถูกเปลี่ยนไปแล้วจากการแก้ไฟล์ด้วยมือ
+restart_app() {
+  echo "==> รีสตาร์ต app"
+  ssh "$HOST" "cd $REMOTE_DIR && $COMPOSE up -d --force-recreate app" >/dev/null 2>&1
+}
+
 AGENT="${1:-}"
 if [ -z "$AGENT" ]; then
   echo "ใช้แบบนี้:  ./set-agent-token.sh doc-writer"
@@ -26,9 +37,28 @@ fi
 # doc-writer -> DISCORD_TOKEN_DOC_WRITER (ต้องตรงกับ tokenEnvName ใน discord/voices.ts)
 KEY="DISCORD_TOKEN_$(printf '%s' "$AGENT" | tr '[:lower:]-' '[:upper:]_')"
 
+#
+# ⚠ ห้ามใช้ `sed -i` กับไฟล์นี้
+#
+# .env ถูก bind mount เข้าคอนเทนเนอร์ (./.env:/app/.env) — sed -i เขียนไฟล์ใหม่แล้ว
+# rename ทับ ซึ่งเปลี่ยน inode ทำให้ mount ในคอนเทนเนอร์ยังชี้ไฟล์เก่าที่ถูกลบไปแล้ว
+# ผลคือแก้ค่าสำเร็จบนโฮสต์ แต่แอปไม่เห็นเลย และไม่มีอะไรฟ้อง (เจอมาแล้วจริง ๆ)
+#
+# จึงเขียนกลับด้วย `cat > ไฟล์` ซึ่ง truncate ที่ inode เดิม mount จึงยังใช้ได้
+rewrite_env() {
+  ssh "$HOST" "
+    f=$REMOTE_DIR/.env
+    t=\$(mktemp)
+    grep -v '^${KEY}=' \"\$f\" > \"\$t\" || true
+    cat \"\$t\" > \"\$f\"
+    rm -f \"\$t\"
+  "
+}
+
 if [ "${2:-}" = "--ลบ" ] || [ "${2:-}" = "--remove" ]; then
   echo "==> เอา $KEY ออกจาก .env บน VPS"
-  ssh "$HOST" "sed -i '/^${KEY}=/d' $REMOTE_DIR/.env && cd $REMOTE_DIR && $COMPOSE up -d app"
+  rewrite_env
+  restart_app
   echo "เอาออกแล้ว — $AGENT กลับไปพูดด้วยบอทหลักพร้อมป้ายชื่อ"
   exit 0
 fi
@@ -51,13 +81,20 @@ if ! printf '%s' "$TOKEN" | grep -Eq '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-
 fi
 
 echo "==> ตั้ง $KEY บน $HOST"
-# ลบของเดิมก่อน แล้วค่อยต่อท้าย — ตั้งซ้ำจึงเป็นการเปลี่ยน ไม่ใช่การมีสองบรรทัด
-ssh "$HOST" "sed -i '/^${KEY}=/d' $REMOTE_DIR/.env; tail -c1 $REMOTE_DIR/.env | read -r _ || printf '\n' >> $REMOTE_DIR/.env"
-printf '%s=%s\n' "$KEY" "$TOKEN" | ssh "$HOST" "cat >> $REMOTE_DIR/.env"
+# ลบบรรทัดเดิมแล้วต่อท้ายในไฟล์เดิม (ไม่เปลี่ยน inode — ดูหมายเหตุที่ rewrite_env)
+# โทเคนเข้าไปทาง stdin ของ ssh ไม่ผ่าน argv จึงไม่โผล่ใน ps บนเครื่องปลายทาง
+printf '%s=%s\n' "$KEY" "$TOKEN" | ssh "$HOST" "
+  read -r line
+  f=$REMOTE_DIR/.env
+  t=\$(mktemp)
+  grep -v '^${KEY}=' \"\$f\" > \"\$t\" || true
+  printf '%s\n' \"\$line\" >> \"\$t\"
+  cat \"\$t\" > \"\$f\"
+  rm -f \"\$t\"
+"
 unset TOKEN
 
-echo "==> รีสตาร์ต app"
-ssh "$HOST" "cd $REMOTE_DIR && $COMPOSE up -d app" >/dev/null
+restart_app
 
 echo "==> รอระบบบูต แล้วดูว่าตั้งหน้าตาบอทสำเร็จไหม"
 sleep 12

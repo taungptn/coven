@@ -129,9 +129,23 @@ export async function setupAgentBots(): Promise<void> {
       if (Object.keys(patch).length > 0) {
         await rest.patch(Routes.user(), { body: patch });
         console.log(`[discord] ตั้งหน้าตาบอทของ ${agent.name} แล้ว`);
-      } else {
-        console.log(`[discord] บอทของ ${agent.name} พร้อมใช้งาน`);
       }
+
+      /*
+       * เช็คด้วยว่าถูกเชิญเข้าเซิร์ฟเวอร์หรือยัง
+       *
+       * ตั้งชื่อกับรูปสำเร็จไม่ได้แปลว่าใช้งานได้ — โทเคนที่ยังไม่ได้เชิญเข้าเซิร์ฟเวอร์
+       * ก็ทำสองอย่างนั้นได้ แล้วไปล้มตอนส่งข้อความจริง ซึ่งระบบจะถอยไปใช้บอทหลัก
+       * เงียบ ๆ ทำให้คนตั้งค่านึกว่าตัวเองทำผิดที่อื่น (เสียเวลาไปแล้วหนึ่งรอบ
+       * กับความเงียบแบบเดียวกันตอนสิทธิ์ webhook ไม่พอ)
+       */
+      const guilds = (await rest.get(Routes.userGuilds())) as unknown[];
+      console.log(
+        guilds.length > 0
+          ? `[discord] บอทของ ${agent.name} พร้อมใช้งาน (อยู่ใน ${guilds.length} เซิร์ฟเวอร์)`
+          : `[discord] ⚠ บอทของ ${agent.name} ยังไม่ได้ถูกเชิญเข้าเซิร์ฟเวอร์ไหนเลย —` +
+            " เชิญด้วย OAuth2 URL Generator (scope: bot) ก่อน ไม่งั้นจะยังตอบด้วยบอทหลัก",
+      );
     } catch (error) {
       console.error(`[discord] ตั้งหน้าตาบอทของ ${agent.name} ไม่สำเร็จ:`, error);
     }
