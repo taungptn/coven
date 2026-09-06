@@ -67,6 +67,31 @@ export async function handleDiscordMessage(message: Message): Promise<void> {
   collectMessage(message);
 }
 
+/**
+ * เนื้อข้อความรวมของที่ **แชร์ต่อ (forward)** มาด้วย
+ *
+ * Discord ส่งข้อความที่แชร์ต่อมาโดยที่ `content` ของตัวมันเอง **ว่างเปล่า** เนื้อจริง
+ * อยู่ใน `messageSnapshots` — ไม่ดึงออกมาก็เท่ากับผู้ใช้แชร์มาแล้วระบบเมินเงียบ ๆ
+ *
+ * ใช้บ่อยที่สุดกับการแจ้งเตือนหนังสือใหม่จาก MyOffice: แชร์ข้อความนั้นเข้าเธรดของ
+ * กุ้บกิ้บได้เลย ไม่ต้องคัดลอกชื่อเรื่องหรือเลขทะเบียนเอง (ซึ่งเป็นจุดที่พิมพ์ผิดง่าย)
+ */
+function messageText(row: Message): string {
+  const parts = [row.content.trim()];
+  for (const snapshot of row.messageSnapshots?.values() ?? []) {
+    const text = snapshot.content?.trim();
+    if (text) parts.push(text);
+  }
+  return parts.filter((text) => text.length > 0).join("\n");
+}
+
+/** ไฟล์ที่ติดมากับข้อความที่แชร์ต่อ — อยู่ใน snapshot เหมือนกัน ไม่ได้อยู่ที่ตัวข้อความ */
+function forwardedAttachments(row: Message) {
+  return [...(row.messageSnapshots?.values() ?? [])].flatMap((snapshot) => [
+    ...(snapshot.attachments?.values() ?? []),
+  ]);
+}
+
 /** งานหนึ่งใบต่อหนึ่งชุดข้อความ — เรียกจาก inbox.ts เมื่อผู้ใช้พิมพ์จบแล้ว */
 async function startTaskFromBurst(messages: Message[]): Promise<void> {
   const first = messages[0];
@@ -110,10 +135,13 @@ async function startTaskFromBurst(messages: Message[]): Promise<void> {
 
   // ทุกข้อความในชุดต่อกันเป็นโจทย์เดียว ไฟล์จากทุกข้อความรวมเป็นกองเดียว
   const input = messages
-    .map((row) => row.content.trim())
+    .map((row) => messageText(row))
     .filter((text) => text.length > 0)
     .join("\n");
-  const attachments = messages.flatMap((row) => [...row.attachments.values()]);
+  const attachments = messages.flatMap((row) => [
+    ...row.attachments.values(),
+    ...forwardedAttachments(row),
+  ]);
   if (input.length === 0 && attachments.length === 0) return;
 
   const agentId = threadAgentId ?? (await resolveAgentForChannel(routeChannelId));

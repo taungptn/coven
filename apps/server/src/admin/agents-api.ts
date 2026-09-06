@@ -4,6 +4,13 @@ import { z } from "zod";
 
 import { getAgent, getBaseAgent, listAgents } from "../agents/registry.js";
 import { isEditableSkill, loadSkill, readSkillFile } from "../agents/skills.js";
+import {
+  closeProject,
+  deleteProject,
+  listProjectNotes,
+  listProjects,
+  reopenProject,
+} from "../db/projects.js";
 import { buildSystemPrompt, runAgent } from "../agents/runtime.js";
 import {
   checkAgentConfig,
@@ -524,6 +531,79 @@ export async function registerAgentAdminApi(app: FastifyInstance): Promise<void>
   );
 
   // ── ตารางเส้นทาง ห้อง → เอเจ้นท์ ──────────────────────────────────────
+
+  /*
+   * ── กล่องโปรเจกต์ ───────────────────────────────────────────
+   *
+   * เดิมดูได้ทางเดียวคือพิมพ์ `/กล่อง` ในเธรดนั้น ซึ่งแปลว่ากล่องที่ลืมไว้จะไม่มีใคร
+   * เห็นอีกเลย ทั้งที่บันทึกในกล่องยังถูกแนบเข้างานทุกใบในเธรดนั้นต่อไปเรื่อย ๆ
+   * และเธรดที่ถูกลบทิ้งจะปิดจาก Discord ไม่ได้แล้วเพราะไม่มีที่ให้พิมพ์
+   */
+  app.get("/api/admin/projects", async (request, reply) => {
+    if (!requireAdmin(request, reply)) return reply;
+    const rows = await listProjects();
+    return reply.send(
+      rows.map((row) => ({
+        ...row,
+        createdAt: row.createdAt.toISOString(),
+        closedAt: row.closedAt?.toISOString() ?? null,
+      })),
+    );
+  });
+
+  app.get<{ Params: { ref: string } }>(
+    "/api/admin/projects/:ref/notes",
+    async (request, reply) => {
+      if (!requireAdmin(request, reply)) return reply;
+      const notes = await listProjectNotes(request.params.ref);
+      return reply.send(
+        notes.map((note) => ({
+          id: note.id,
+          agentId: note.agentId,
+          title: note.title,
+          body: note.body,
+          createdAt: note.createdAt.toISOString(),
+        })),
+      );
+    },
+  );
+
+  app.patch<{ Params: { ref: string } }>(
+    "/api/admin/projects/:ref",
+    async (request, reply) => {
+      if (!requireAdmin(request, reply)) return reply;
+      const parsed = z
+        .object({ status: z.enum(["open", "closed"]) })
+        .safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "สถานะต้องเป็น open หรือ closed" });
+      }
+      /*
+       * ปิดจากหน้าเว็บ **ไม่สั่งทบทวนความรู้** ต่างจากพิมพ์ `/ปิด` ใน Discord
+       *
+       * การทบทวนต้องมีที่รายงานผลกลับ ซึ่งคือเธรดนั้น — ปิดจากหน้าเว็บมักเป็นการ
+       * เก็บกวาดกล่องเก่าที่เธรดหายไปแล้ว สั่งทบทวนก็จะจ่ายค่าโมเดลแล้วผลตกหาย
+       */
+      const row =
+        parsed.data.status === "closed"
+          ? await closeProject(request.params.ref)
+          : await reopenProject(request.params.ref);
+      return row
+        ? reply.send({ ok: true })
+        : reply.code(404).send({ error: "ไม่พบกล่องนี้" });
+    },
+  );
+
+  app.delete<{ Params: { ref: string } }>(
+    "/api/admin/projects/:ref",
+    async (request, reply) => {
+      if (!requireAdmin(request, reply)) return reply;
+      const removed = await deleteProject(request.params.ref);
+      return removed
+        ? reply.send({ ok: true })
+        : reply.code(404).send({ error: "ไม่พบกล่องนี้" });
+    },
+  );
 
   app.get("/api/admin/routes", async (request, reply) => {
     if (!requireAdmin(request, reply)) return reply;

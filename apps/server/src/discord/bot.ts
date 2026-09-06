@@ -8,6 +8,8 @@ import {
 
 import { config } from "../config.js";
 import { handleDiscordMessage } from "./handlers.js";
+import { closeProject, getProject } from "../db/projects.js";
+import { resetRoute } from "../db/routes.js";
 import { clearBursts, extendForTyping } from "./inbox.js";
 
 let client: Client | undefined;
@@ -53,6 +55,27 @@ export async function startDiscordBot(): Promise<void> {
    */
   instance.on(Events.TypingStart, (typing) => {
     extendForTyping(typing.channel.id, typing.user.id);
+  });
+
+  /**
+   * ลบเธรดทิ้ง = ปิดกล่องให้เอง
+   *
+   * กล่องผูกกับ id ของเธรด เธรดหายไปแล้วจะไม่มีที่ให้พิมพ์ `/ปิด` หรือ `/เปิด` อีกเลย
+   * ถ้าไม่ปิดให้ตรงนี้ มันจะค้างเป็น "เปิดอยู่" ตลอดไปโดยไม่มีใครแตะได้
+   *
+   * ปิดเฉย ๆ ไม่ลบบันทึก — ของในกล่องอาจมีอะไรที่ยังอยากอ่านย้อน ดูได้ที่ /admin/projects
+   * และไม่สั่งทบทวนความรู้แบบตอนพิมพ์ `/ปิด` เพราะไม่มีที่ให้รายงานผลแล้ว
+   */
+  instance.on(Events.ThreadDelete, (thread) => {
+    void (async () => {
+      if (!(await getProject(thread.id))) return;
+      await closeProject(thread.id);
+      // เส้นทางของเธรดที่ถูกลบก็ไม่มีความหมายอีกต่อไป เก็บไว้รกตารางเปล่า ๆ
+      await resetRoute(thread.id);
+      console.log(`[discord] เธรด ${thread.id} ถูกลบ — ปิดกล่องให้แล้ว`);
+    })().catch((error: unknown) => {
+      console.error("[discord] ปิดกล่องตอนเธรดถูกลบไม่สำเร็จ:", error);
+    });
   });
 
   instance.on(Events.Error, (error) => {

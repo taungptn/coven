@@ -2,12 +2,18 @@ import { ThreadAutoArchiveDuration, type Message } from "discord.js";
 
 import { listAgents, requireAgent } from "../agents/registry.js";
 import { addNote, listNotes } from "../db/memory.js";
-import { explicitRoute, resolveAgentForChannel, setRoute } from "../db/routes.js";
+import {
+  explicitRoute,
+  resetRoute,
+  resolveAgentForChannel,
+  setRoute,
+} from "../db/routes.js";
 import {
   closeProject,
   ensureProject,
   getProject,
   listProjectNotes,
+  listProjects,
   reopenProject,
   setProjectSwitch,
 } from "../db/projects.js";
@@ -77,7 +83,12 @@ export async function handleAdminCommand(
       return true;
 
     case "/กล่อง":
-      await replyProjectStatus(message);
+      if (/^(ทั้งหมด|all)$/i.test(argument)) await replyAllProjects(message);
+      else await replyProjectStatus(message);
+      return true;
+
+    case "/มอบ":
+      await replyHandOver(message, argument);
       return true;
 
     case "/จด":
@@ -105,7 +116,8 @@ export async function handleAdminCommand(
           "`/แยก <ชื่อเรื่อง>` — แตกเธรดไว้ทำเป็นโปรเจกต์\n" +
           "`/แยก <ชื่อเอเจ้นท์> <ชื่อเรื่อง>` — แตกเธรดแล้ว**สั่งตัวนั้นตรง ๆ** ไม่ผ่านโฟ้ดโฟ้ด\n" +
           "   เช่น `/แยก กุ้บกิ้บ คำสั่งไปราชการ ๑๑๓` — เร็วกว่าและถูกกว่าหนึ่งเทิร์น\n" +
-          "`/กล่อง` — ดูว่าเธรดนี้จำอะไรไว้บ้าง\n" +
+          "`/กล่อง` — ดูว่าเธรดนี้จำอะไรไว้บ้าง · `/กล่อง ทั้งหมด` — กล่องที่เปิดค้างอยู่ทุกอัน\n" +
+          "`/มอบ <ชื่อเอเจ้นท์>` — ให้ตัวนั้นรับงานที่นี่ตั้งแต่นี้ไป · `/มอบ คืน` — กลับค่าเดิม\n" +
           "`/ปิด` — จบโปรเจกต์ · บันทึกหยุดถูกใช้ และให้ทบทวนว่ามีอะไรควรจำถาวร\n" +
           "`/เปิด` — เปิดกล่องกลับมาใช้ต่อ\n" +
           "`/ลืม` `/ลืม ปิด` — ไม่เอาความจำถาวรของเอเจ้นท์มาใช้ในเธรดนี้\n" +
@@ -336,6 +348,84 @@ async function replyListMemory(message: Message): Promise<void> {
     `${agent.name} จำไว้ ${usable.length} ข้อ` +
       (waiting > 0 ? ` (⏳ รออนุมัติ ${waiting} ข้อ — อนุมัติที่หน้า /admin/agents)` : "") +
       `\n${lines.join("\n")}`.slice(0, 1800),
+  );
+}
+
+/**
+ * ย้ายผู้รับงานของ "ที่ที่พิมพ์อยู่" — ห้องก็ได้ เธรดก็ได้
+ *
+ * ต่างจาก `/แยก <ชื่อ>` ตรงที่ไม่เปิดเธรดใหม่ ใช้กับของที่มีอยู่แล้ว เช่นเธรดแจ้งเตือน
+ * หนังสือใหม่จาก MyOffice ที่ระบบเปิดให้เอง — อยากให้กุ้บกิ้บร่างตอบก็มอบเธรดนั้น
+ * ให้มันไปเลย ไม่ต้องคัดลอกข้อความหรือเซฟไฟล์ไปที่อื่น
+ */
+async function replyHandOver(message: Message, name: string): Promise<void> {
+  const here = message.channel.id;
+  const inThread = message.channel.isThread();
+  const place = inThread ? "เธรดนี้" : "ห้องนี้";
+
+  if (/^(คืน|เดิม|reset)$/i.test(name.trim())) {
+    await resetRoute(here);
+    const back = requireAgent(
+      inThread
+        ? await resolveAgentForChannel(message.channel.parentId)
+        : await resolveAgentForChannel(here),
+    );
+    await message.reply(`คืนค่าเดิมแล้วครับ — **${back.name}** รับงาน${place}ตามปกติ`);
+    return;
+  }
+
+  const agentId = agentByName(name);
+  if (!agentId) {
+    const names = listAgents()
+      .filter((agent) => !agent.internalOnly)
+      .map((agent) => `\`${agent.name}\``)
+      .join(" · ");
+    await message.reply(
+      `ไม่รู้จัก "${name}" ครับ — มอบให้ได้: ${names}\nหรือ \`/มอบ คืน\` เพื่อกลับค่าเดิม`,
+    );
+    return;
+  }
+
+  await setRoute(here, agentId, inThread ? message.channel.name : null);
+  await message.reply(
+    `**${requireAgent(agentId).name}** รับงาน${place}ตั้งแต่นี้ไปครับ — พิมพ์สั่งได้เลย\n` +
+      "อยากกลับไปเหมือนเดิมพิมพ์ `/มอบ คืน`",
+  );
+}
+
+/**
+ * กล่องที่เปิดค้างอยู่ทั้งหมด
+ *
+ * กล่องที่ลืมไว้ไม่ได้เงียบ — บันทึกในกล่องถูกแนบเข้างานทุกใบในเธรดนั้นต่อไปเรื่อย ๆ
+ * และถ้าเธรดถูกลบทิ้ง จะไม่มีที่ให้พิมพ์ `/ปิด` อีกเลย
+ */
+async function replyAllProjects(message: Message): Promise<void> {
+  const all = await listProjects();
+  const open = all.filter((row) => row.status === "open");
+
+  if (open.length === 0) {
+    await message.reply(
+      `ไม่มีกล่องเปิดค้างอยู่ครับ (ปิดไปแล้ว ${all.length} กล่อง)`,
+    );
+    return;
+  }
+
+  const lines = open.map((row) => {
+    const notes = row.noteCount > 0 ? `${row.noteCount} บันทึก` : "ยังไม่มีบันทึก";
+    const switches = [
+      row.ignoreKnowledge ? "ลืมความรู้เดิม" : "",
+      row.autoApprove ? "จำไว้เลย" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      `• <#${row.sourceRef}> — ${notes}${switches ? ` · ${switches}` : ""}`
+    );
+  });
+
+  await message.reply(
+    `เปิดค้างอยู่ ${open.length} กล่อง (ปิดไปแล้ว ${all.length - open.length})\n` +
+      `${lines.join("\n")}\n\nปิดได้โดยพิมพ์ \`/ปิด\` ในเธรดนั้น หรือจัดการที่หน้า /admin/projects`,
   );
 }
 

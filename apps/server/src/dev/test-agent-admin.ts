@@ -21,6 +21,12 @@ import {
 } from "../db/agent-config.js";
 import { config } from "../config.js";
 import { closeDb, db } from "../db/client.js";
+import {
+  addProjectNote,
+  ensureProject,
+  getProject,
+  listProjectNotes,
+} from "../db/projects.js";
 import { createTask, deleteTask } from "../db/repo.js";
 import { agentVersions, staff } from "../db/schema.js";
 
@@ -48,6 +54,7 @@ async function main(): Promise<void> {
     ["PATCH", "/api/admin/agents/fodfod"],
     ["DELETE", "/api/admin/agents/fodfod/override"],
     ["PATCH", "/api/admin/skills/moodsan"],
+    ["GET", "/api/admin/projects"],
     ["GET", "/api/admin/routes"],
     ["POST", "/api/admin/agents/fodfod/try"],
   ] as const;
@@ -241,6 +248,58 @@ async function main(): Promise<void> {
     "สกิลที่ไม่มีเอเจ้นท์ตัวไหนใช้ แก้จากหน้าเว็บไม่ได้",
     orphan.statusCode === 404,
     `HTTP ${orphan.statusCode}`,
+  );
+
+  /*
+   * ── กล่องโปรเจกต์จากหน้าเว็บ ────────────────────────────────
+   *
+   * ทางเดียวที่จะปิดกล่องได้เมื่อเธรดใน Discord ถูกลบไปแล้ว — ไม่มีที่ให้พิมพ์ `/ปิด`
+   * ถ้าหน้านี้พัง กล่องที่ค้างจะแนบบันทึกเข้างานต่อไปโดยไม่มีใครหยุดได้
+   */
+  const boxRef = `test-box-${Date.now()}`;
+  await ensureProject(boxRef, "[TEST] กล่องทดสอบ");
+  await addProjectNote({
+    sourceRef: boxRef,
+    agentId: "fodfod",
+    title: "[TEST] โน้ตในกล่อง",
+    body: "ทดสอบ",
+  });
+
+  const boxes = (await call("GET", "/api/admin/projects")).json();
+  const myBox = boxes.find((row: { sourceRef: string }) => row.sourceRef === boxRef);
+  expect(
+    "หน้าเว็บเห็นกล่องพร้อมจำนวนบันทึก",
+    myBox?.status === "open" && myBox?.noteCount === 1,
+    `status=${myBox?.status} · ${myBox?.noteCount} บันทึก`,
+  );
+
+  await call("PATCH", `/api/admin/projects/${boxRef}`, { status: "closed" });
+  expect(
+    "ปิดกล่องจากหน้าเว็บได้ (ใช้ตอนเธรดถูกลบไปแล้ว)",
+    (await getProject(boxRef))?.status === "closed",
+    "ปิดแล้ว",
+  );
+
+  await call("PATCH", `/api/admin/projects/${boxRef}`, { status: "open" });
+  expect(
+    "เปิดกลับได้",
+    (await getProject(boxRef))?.status === "open",
+    "เปิดแล้ว",
+  );
+
+  const notes = (await call("GET", `/api/admin/projects/${boxRef}/notes`)).json();
+  expect(
+    "อ่านบันทึกในกล่องจากหน้าเว็บได้",
+    notes.length === 1 && notes[0].title === "[TEST] โน้ตในกล่อง",
+    `${notes.length} ข้อ`,
+  );
+
+  await call("DELETE", `/api/admin/projects/${boxRef}`);
+  expect(
+    "ลบกล่องแล้วบันทึกในกล่องหายตามด้วย",
+    (await getProject(boxRef)) === undefined &&
+      (await listProjectNotes(boxRef)).length === 0,
+    "หายทั้งกล่อง",
   );
 
   // ── ความจำ: เพิ่ม อนุมัติ ปักหมุด ลบ ─────────────────────────────

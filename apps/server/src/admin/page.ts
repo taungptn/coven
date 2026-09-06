@@ -696,6 +696,7 @@ const PAGES = {
   chat: { title: "ห้องแชทของทีม", trail: ["home"] },
   templates: { title: "ข้อความตอบกลับ", trail: ["home"] },
   agents: { title: "ตั้งค่าเอเจ้นท์", trail: ["home"] },
+  projects: { title: "กล่องโปรเจกต์", trail: ["home", "agents"] },
 };
 
 /** ที่อยู่ของแต่ละหน้า — หน้าแรกคือ /admin ที่เหลือเป็น /admin/<ชื่อ> */
@@ -758,6 +759,7 @@ async function show(page) {
   if (page === "records") return showRecords();
   if (page === "taxonomy") return showTaxonomy();
   if (page === "agents") return showAgents();
+  if (page === "projects") return showProjects();
   // ยังไม่มีทางเข้าจากเมนู เก็บไว้ให้เปิดกลับได้ทันทีเมื่อต้องการ
   if (page === "templates") return showTemplates();
   return showHome();
@@ -2244,6 +2246,92 @@ async function showTemplates() {
     };
 }
 
+/**
+ * กล่องโปรเจกต์ — เธรดที่เปิดค้างไว้ และบันทึกที่สะสมอยู่ในนั้น
+ *
+ * มีหน้านี้เพราะเดิมดูได้ทางเดียวคือพิมพ์ "/กล่อง" ในเธรดนั้น กล่องที่ลืมไว้จึงไม่มีใคร
+ * เห็นอีกเลย ทั้งที่บันทึกในกล่องยังถูกแนบเข้างานทุกใบในเธรดนั้นต่อไปเรื่อย ๆ
+ * และเธรดที่ถูกลบทิ้งไปแล้วจะปิดจาก Discord ไม่ได้ เพราะไม่มีที่ให้พิมพ์คำสั่ง
+ */
+async function showProjects() {
+  const rows = await api("/projects");
+  const open = rows.filter((r) => r.status === "open");
+
+  $("#main").innerHTML =
+    '<p class="muted" style="margin-top:0">หนึ่งเธรดใน Discord = หนึ่งกล่อง'
+    + " · บันทึกในกล่องถูกแนบเข้างานทุกใบในเธรดนั้นจนกว่าจะปิด<br>"
+    + "ปิดจากหน้านี้<b>ไม่</b>สั่งทบทวนความรู้เหมือนพิมพ์ <code>/ปิด</code> ใน Discord"
+    + " เพราะไม่มีเธรดให้รายงานผลกลับ</p>"
+    + '<div class="cards">'
+    + '<div class="card"><b>' + open.length + "</b><span>เปิดอยู่</span></div>"
+    + '<div class="card"><b>' + (rows.length - open.length) + "</b><span>ปิดแล้ว</span></div>"
+    + '<div class="card"><b>' + rows.reduce((sum, r) => sum + r.noteCount, 0)
+    + "</b><span>บันทึกทั้งหมด</span></div></div>"
+    + (rows.length === 0
+        ? '<p class="muted">ยังไม่มีกล่องสักอัน</p>'
+        : '<div class="wrap"><table><thead><tr><th>เรื่อง</th><th>สถานะ</th>'
+          + "<th>บันทึก</th><th>สวิตช์</th><th>เปิดเมื่อ</th><th></th></tr></thead><tbody>"
+          + rows.map((r) =>
+              "<tr><td><div>" + esc(r.title || "(ไม่ได้ตั้งชื่อ)") + "</div>"
+              + '<div class="muted">' + esc(r.sourceRef) + "</div></td>"
+              + "<td>" + (r.status === "open"
+                  ? '<span class="pill ok">เปิดอยู่</span>'
+                  : '<span class="pill">ปิดแล้ว</span>') + "</td>"
+              + "<td>" + (r.noteCount > 0
+                  ? '<button class="btn ghost sm" data-notes="' + esc(r.sourceRef) + '">'
+                    + r.noteCount + " ข้อ</button>"
+                  : '<span class="muted">—</span>') + "</td>"
+              + '<td class="muted">'
+              + (r.ignoreKnowledge ? "ลืมความรู้เดิม " : "")
+              + (r.autoApprove ? "จำไว้เลย" : "")
+              + (!r.ignoreKnowledge && !r.autoApprove ? "—" : "") + "</td>"
+              + '<td class="muted">' + thDate(r.createdAt) + "</td>"
+              + '<td style="white-space:nowrap">'
+              + '<button class="btn ghost sm" data-toggle="' + esc(r.sourceRef) + '">'
+              + (r.status === "open" ? "ปิดกล่อง" : "เปิดกลับ") + "</button> "
+              + '<button class="btn danger sm" data-delbox="' + esc(r.sourceRef) + '">ลบ</button>'
+              + "</td></tr>").join("")
+          + "</tbody></table></div>");
+
+  for (const b of document.querySelectorAll("[data-toggle]")) {
+    b.onclick = async () => {
+      const row = rows.find((r) => r.sourceRef === b.dataset.toggle);
+      await api("/projects/" + encodeURIComponent(b.dataset.toggle), {
+        method: "PATCH",
+        body: JSON.stringify({ status: row.status === "open" ? "closed" : "open" }),
+      });
+      showProjects();
+    };
+  }
+
+  for (const b of document.querySelectorAll("[data-delbox]")) {
+    b.onclick = async () => {
+      const row = rows.find((r) => r.sourceRef === b.dataset.delbox);
+      if (!confirm("ลบกล่อง \"" + (row.title || row.sourceRef) + "\" ทิ้งถาวร?\n\n"
+          + "บันทึกในกล่อง " + row.noteCount + " ข้อจะหายไปด้วย ย้อนกลับไม่ได้")) return;
+      await api("/projects/" + encodeURIComponent(b.dataset.delbox), { method: "DELETE" });
+      showProjects();
+    };
+  }
+
+  for (const b of document.querySelectorAll("[data-notes]")) {
+    b.onclick = async () => {
+      const notes = await api("/projects/" + encodeURIComponent(b.dataset.notes) + "/notes");
+      $("#dlgForm").innerHTML =
+        "<h2 style='margin:0 0 12px;font-size:17px'>บันทึกในกล่องนี้</h2>"
+        + notes.map((n) =>
+            '<div class="agnote"><div class="grow"><b>' + esc(n.title || "(ไม่มีหัวข้อ)") + "</b>"
+            + '<div class="muted">' + esc(n.body) + "</div>"
+            + '<div class="muted">' + esc(nameOf(n.agentId)) + " · " + thDate(n.createdAt)
+            + "</div></div></div>").join("")
+        + '<div style="display:flex;justify-content:flex-end;margin-top:14px">'
+        + '<button type="button" id="cancel" class="btn ghost">ปิด</button></div>';
+      $("#dlg").showModal();
+      $("#cancel").onclick = () => $("#dlg").close();
+    };
+  }
+}
+
 /* ── หน้าตั้งค่าเอเจ้นท์ ──────────────────────────────────────────────
    ทางเข้าคือปุ่มเกียร์ที่การ์ดโปรไฟล์ในห้องทีม
 
@@ -2325,7 +2413,12 @@ async function showAgents() {
         '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("")
     + "</select>"
     + '<button class="btn sm" id="addRoom">เพิ่มห้อง</button>'
-    + '<span class="muted" id="routeMsg"></span></div>';
+    + '<span class="muted" id="routeMsg"></span></div>'
+    + '<div class="bar" style="margin-top:22px">'
+    + '<button class="btn ghost sm" data-go="projects" id="goProjects">ดูกล่องโปรเจกต์</button>'
+    + '<span class="muted">เธรดที่เปิดค้างไว้ และบันทึกที่สะสมอยู่ในนั้น</span></div>';
+
+  $("#goProjects").onclick = () => go("projects");
 
   for (const b of document.querySelectorAll("[data-open]"))
     b.onclick = () => go("agents", "id=" + encodeURIComponent(b.dataset.open));

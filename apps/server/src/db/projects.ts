@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 
 import { db } from "./client.js";
 import {
@@ -158,4 +158,57 @@ export async function setProjectSwitch(
     .where(eq(projects.sourceRef, sourceRef))
     .returning();
   return row ?? (await getProject(sourceRef))!;
+}
+
+
+export interface ProjectSummary {
+  sourceRef: string;
+  title: string | null;
+  status: string;
+  ignoreKnowledge: boolean;
+  autoApprove: boolean;
+  noteCount: number;
+  createdAt: Date;
+  closedAt: Date | null;
+}
+
+/**
+ * กล่องทั้งหมดพร้อมจำนวนบันทึก — ตอบคำถาม "ตอนนี้เปิดค้างอะไรไว้บ้าง"
+ *
+ * เดิมดูได้ทีละกล่องด้วย `/กล่อง` ในเธรดนั้นเท่านั้น ซึ่งแปลว่าต้องจำเองว่าเคยเปิด
+ * อะไรไว้ที่ไหน — กล่องที่ลืมไว้ยังแนบบันทึกเข้างานทุกใบในเธรดนั้นต่อไปเรื่อย ๆ
+ * และเธรดที่ถูกลบทิ้งจะปิดไม่ได้อีกเลยเพราะไม่มีที่ให้พิมพ์คำสั่ง
+ */
+export async function listProjects(): Promise<ProjectSummary[]> {
+  /*
+   * นับด้วย leftJoin + groupBy ไม่ใช่ subquery
+   *
+   * เหตุผลเดียวกับที่ db/taxonomy.ts เขียนไว้: Drizzle แปลชื่อคอลัมน์ใน subquery
+   * ที่อ้างถึงตารางนอกเพี้ยน กลายเป็นเงื่อนไขที่จริงเสมอ แล้วนับทั้งตาราง —
+   * ซึ่งดูถูกตอนมีกล่องเดียว และผิดทันทีที่มีกล่องที่สอง (เจอตอนเขียนเทสต์)
+   */
+  return db
+    .select({
+      sourceRef: projects.sourceRef,
+      title: projects.title,
+      status: projects.status,
+      ignoreKnowledge: projects.ignoreKnowledge,
+      autoApprove: projects.autoApprove,
+      noteCount: sql<number>`count(${projectNotes.id})::int`,
+      createdAt: projects.createdAt,
+      closedAt: projects.closedAt,
+    })
+    .from(projects)
+    .leftJoin(projectNotes, eq(projectNotes.sourceRef, projects.sourceRef))
+    .groupBy(projects.sourceRef)
+    .orderBy(asc(projects.status), desc(projects.createdAt));
+}
+
+/** ลบกล่องทิ้งทั้งใบ — บันทึกในกล่องหายตามด้วย (cascade ที่ project_notes) */
+export async function deleteProject(sourceRef: string): Promise<boolean> {
+  const removed = await db
+    .delete(projects)
+    .where(eq(projects.sourceRef, sourceRef))
+    .returning({ sourceRef: projects.sourceRef });
+  return removed.length > 0;
 }

@@ -82,8 +82,14 @@ function schedule(key: string, waitMs: number): void {
 /** รับข้อความเข้าชุด — งานจะเริ่มเมื่อเงียบพอ ไม่ใช่ทันทีที่ข้อความมาถึง */
 export function collectMessage(message: Message): void {
   const key = keyOf(message.channel.id, message.author.id);
-  const wait =
-    message.attachments.size > 0 ? quietWithFilesMs() : quietMs();
+  // ไฟล์ที่แชร์ต่อมาอยู่ใน snapshot ไม่ได้อยู่ที่ตัวข้อความ — นับด้วย ไม่งั้นรอสั้นเกิน
+  const files =
+    message.attachments.size +
+    [...(message.messageSnapshots?.values() ?? [])].reduce(
+      (sum, snapshot) => sum + (snapshot.attachments?.size ?? 0),
+      0,
+    );
+  const wait = files > 0 ? quietWithFilesMs() : quietMs();
 
   const existing = bursts.get(key);
   if (existing) {
