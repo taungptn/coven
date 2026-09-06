@@ -8,7 +8,7 @@ import {
   listProjectNotes,
   renderProjectNotes,
 } from "../db/projects.js";
-import { addTaskEvent } from "../db/repo.js";
+import { addTaskEvent, isCancelled } from "../db/repo.js";
 import {
   getGroupBudget,
   getGroupCost,
@@ -51,6 +51,14 @@ const MAX_ITERATIONS = 12;
  * แยกเป็นชนิดของตัวเองเพื่อให้ฝั่งที่รับรู้ได้ว่านี่ไม่ใช่ระบบพัง — เป็นเพดานทำงาน
  * ข้อความจึงต้องบอกตัวเลขจริงเสมอ ไม่งั้นคนอ่านจะไม่รู้ว่าควรขยับเพดานหรือควรหยุด
  */
+/** ถูกสั่งยกเลิกระหว่างทำงาน — ไม่ใช่ความผิดพลาด จึงไม่ต้องแจ้งเตือนแบบงานล้ม */
+export class TaskCancelledError extends Error {
+  constructor() {
+    super("งานถูกยกเลิกโดยเจ้าของระบบ");
+    this.name = "TaskCancelledError";
+  }
+}
+
 export class BudgetExceededError extends Error {
   constructor(
     readonly spentUsd: number,
@@ -493,6 +501,17 @@ export async function runAgent(args: RunAgentArgs): Promise<RunAgentResult> {
         { spentUsd: budget.spent + totalCost, capUsd: budget.cap },
       ).catch(() => undefined);
       throw new BudgetExceededError(budget.spent + totalCost, budget.cap);
+    }
+
+    /*
+     * ถูกสั่งยกเลิกกลางทาง — หยุดก่อนเริ่มรอบถัดไป
+     *
+     * งานร่างเอกสารกินเวลาเป็นนาที เจ้าของระบบมีเวลาเปลี่ยนใจได้จริงระหว่างนั้น
+     * เช็คระหว่างรอบเป็นจุดเดียวที่หยุดได้โดยไม่ทิ้งงานค้างครึ่ง ๆ กลาง ๆ
+     * (กลางการเรียกโมเดลหยุดไม่ได้ และไม่ควรพยายาม — จ่ายไปแล้วก็ให้มันจบรอบไป)
+     */
+    if (await isCancelled(task.id)) {
+      throw new TaskCancelledError();
     }
 
     // server tool ทำงานยังไม่จบ — ดันเทิร์นกลับเข้าไปให้ทำต่อ

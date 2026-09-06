@@ -1,6 +1,6 @@
 import { ThreadAutoArchiveDuration, type Message } from "discord.js";
 
-import { listAgents, requireAgent } from "../agents/registry.js";
+import { getAgent, listAgents, requireAgent } from "../agents/registry.js";
 import { addNote, listNotes } from "../db/memory.js";
 import {
   explicitRoute,
@@ -18,13 +18,15 @@ import {
   setProjectSwitch,
 } from "../db/projects.js";
 import {
+  cancelTask,
+  listPendingTasks,
   addTaskEvent,
   createTask,
   DEFAULT_HISTORY_TURNS as HISTORY_TURNS,
 } from "../db/repo.js";
 import { enqueueTask } from "../queue/index.js";
 import { storeAttachments } from "./attachments.js";
-import { agentVoice } from "./voices.js";
+import { agentBot, agentVoice } from "./voices.js";
 import {
   listLinkedAccounts,
   matchStaffByThaiName,
@@ -114,7 +116,15 @@ export async function handleAdminCommand(
 
     case "/แยก":
     case "/แยกเธรด":
-      await replyNewThread(message, argument);
+      await replyNewThread(message, argument, undefined);
+      return true;
+
+    case "/งาน":
+      await replyPendingTasks(message);
+      return true;
+
+    case "/ยกเลิก":
+      await replyCancel(message, argument);
       return true;
 
     case "/ช่วย":
@@ -125,13 +135,18 @@ export async function handleAdminCommand(
           "**เธรด = โปรเจกต์** จำเท่ากัน **บวก** บันทึกที่เอเจ้นท์จดไว้ ซึ่งไม่หลุดจนกว่าจะ `/ปิด`\n" +
           "คำตอบมาเป็น reply ใต้ข้อความที่สั่ง จึงตามได้ว่าอันไหนตอบเรื่องไหน " +
           "แม้จะสั่งค้างไว้หลายเรื่องพร้อมกัน\n\n" +
-          "**คำสั่ง**\n" +
-          "`/แยก <ชื่อเรื่อง>` — แตกเธรดไว้ทำเป็นโปรเจกต์\n" +
-          "`/แยก <ชื่อเอเจ้นท์> <งานที่จะสั่ง>` — แตกเธรด **แล้วเริ่มงานให้เลย** ไม่ผ่านโฟ้ดโฟ้ด\n" +
-          "   เช่น `/แยก กุ้บกิ้บ ออกคำสั่งไปราชการ ๑๑๓ ครูศุภิสิทธิ์` (แนบไฟล์มาด้วยได้)\n" +
-          "   เร็วกว่าและถูกกว่าหนึ่งเทิร์นเต็ม ๆ\n" +
+          "**คำสั่ง** — ห้องเป็นของผมเสมอ งานของผู้เชี่ยวชาญไปอยู่ในเธรด\n" +
+          "`/มอบ <ชื่อ> <งาน>` — แตกเธรดให้ตัวนั้น **แล้วเริ่มงานเลย** (แนบไฟล์มาด้วยได้)\n" +
+          "   เช่น `/มอบ กุ้บกิ้บ ออกคำสั่งไปราชการ ๑๑๓ ครูศุภิสิทธิ์`\n" +
+          "   พิมพ์ในเธรดที่มีอยู่แล้ว = มอบเธรดนั้นให้ ไม่แตกใหม่\n" +
+          "`/แยก <ชื่อเรื่อง>` — แตกเธรดไว้คุยกับผมเรื่องนั้นแยก\n" +
+          "`/คืน` — คืนเธรดนี้ให้ผม\n\n" +
+          "**งานค้าง**\n" +
+          "`/งาน` — ดูว่าตอนนี้ค้างอะไรอยู่\n" +
+          "`/ยกเลิก <รหัส>` · `/ยกเลิก ทั้งหมด` — หยุดงานที่ยังไม่จบ\n\n" +
+          "**โปรเจกต์**\n" +
           "`/กล่อง` — ดูว่าเธรดนี้จำอะไรไว้บ้าง · `/กล่อง ทั้งหมด` — กล่องที่เปิดค้างอยู่ทุกอัน\n" +
-          "`/มอบ <ชื่อเอเจ้นท์>` — ให้ตัวนั้นรับงานที่นี่ตั้งแต่นี้ไป · `/คืน` — กลับค่าเดิม\n" +
+
           "`/ปิด` — จบโปรเจกต์ · บันทึกหยุดถูกใช้ และให้ทบทวนว่ามีอะไรควรจำถาวร\n" +
           "`/เปิด` — เปิดกล่องกลับมาใช้ต่อ\n" +
           "`/ลืม` `/ลืม ปิด` — ไม่เอาความจำถาวรของเอเจ้นท์มาใช้ในเธรดนี้\n" +
@@ -252,7 +267,11 @@ function agentByName(word: string): string | undefined {
   )?.id;
 }
 
-async function replyNewThread(message: Message, title: string): Promise<void> {
+async function replyNewThread(
+  message: Message,
+  title: string,
+  handTo?: string,
+): Promise<void> {
   if (message.channel.isThread()) {
     await message.reply("อยู่ในเธรดอยู่แล้วครับ — เธรดนี้แยกจากห้องเรียบร้อย");
     return;
@@ -262,10 +281,14 @@ async function replyNewThread(message: Message, title: string): Promise<void> {
     await message.reply("ที่นี่แตกเธรดไม่ได้ครับ");
     return;
   }
-  // คำแรกอาจเป็นชื่อเอเจ้นท์ที่อยากสั่งตรง — ที่เหลือคือชื่อเรื่อง
+  /*
+   * `/แยก` ยังรับชื่อเอเจ้นท์นำหน้าได้ เพราะเคยใช้แบบนั้นมาก่อน
+   * ตัวหลักคือ `/มอบ <ชื่อ> <งาน>` ซึ่งส่ง handTo มาให้ตรง ๆ
+   */
   const [firstWord = "", ...restWords] = title.trim().split(/\s+/);
-  const agentId = agentByName(firstWord);
-  const name = (agentId ? restWords.join(" ") : title).trim() || "คุยแยก";
+  const inlineAgent = handTo ? undefined : agentByName(firstWord);
+  const agentId = handTo ?? inlineAgent;
+  const name = (inlineAgent ? restWords.join(" ") : title).trim() || "คุยแยก";
 
   const thread = await message.startThread({
     name: name.length > 90 ? `${name.slice(0, 89)}…` : name,
@@ -398,66 +421,157 @@ async function replyListMemory(message: Message): Promise<void> {
 }
 
 /**
- * ย้ายผู้รับงานของ "ที่ที่พิมพ์อยู่" — ห้องก็ได้ เธรดก็ได้
+ * `/มอบ <ชื่อ> <งาน>` — ส่งงานให้ผู้เชี่ยวชาญ
  *
- * ต่างจาก `/แยก <ชื่อ>` ตรงที่ไม่เปิดเธรดใหม่ ใช้กับของที่มีอยู่แล้ว เช่นเธรดแจ้งเตือน
- * หนังสือใหม่จาก MyOffice ที่ระบบเปิดให้เอง — อยากให้กุ้บกิ้บร่างตอบก็มอบเธรดนั้น
- * ให้มันไปเลย ไม่ต้องคัดลอกข้อความหรือเซฟไฟล์ไปที่อื่น
+ * **ห้องเป็นของโฟ้ดโฟ้ดเสมอ** สลับตัวคุยในห้องไม่ได้ — เคยทำได้แล้วพบว่าสับสน
+ * (ห้องหลักค้างอยู่กับกุ้บกิ้บโดยที่ไม่มีอะไรบอก แล้วทุกข้อความหลังจากนั้นไปผิดตัว)
+ * ห้องที่เจ้าของเปลี่ยนไปมาได้คือห้องที่อ่านแล้วไม่รู้ว่ากำลังคุยกับใคร
+ *
+ * สั่งในห้อง → **แตกเธรดใหม่ให้ตัวนั้นแล้วเริ่มงานเลย** งานของผู้เชี่ยวชาญเป็น
+ * "งานหนึ่งชิ้น" ซึ่งตรงกับเธรดพอดี (มีกล่องโปรเจกต์ ปิดได้ ไม่ปนกับเรื่องอื่น)
+ *
+ * สั่งในเธรด → มอบเธรดนั้นให้เลย ไม่แตกใหม่ ใช้กับเธรดที่ระบบเปิดให้เอง
+ * เช่นแจ้งเตือนหนังสือใหม่จาก MyOffice — ไม่ต้องคัดลอกอะไรไปที่อื่น
  */
-async function replyHandOver(message: Message, name: string): Promise<void> {
-  const here = message.channel.id;
-  const inThread = message.channel.isThread();
-  const place = inThread ? "เธรดนี้" : "ห้องนี้";
+async function replyHandOver(message: Message, argument: string): Promise<void> {
+  const [first = "", ...rest] = argument.trim().split(/\s+/);
 
-  if (/^(คืน|เดิม|reset)$/i.test(name.trim())) {
-    await resetRoute(here);
-    const back = requireAgent(
-      inThread
-        ? await resolveAgentForChannel(message.channel.parentId)
-        : await resolveAgentForChannel(here),
-    );
-    await message.reply(`คืนค่าเดิมแล้วครับ — **${back.name}** รับงาน${place}ตามปกติ`);
+  if (/^(คืน|เดิม|reset)$/i.test(first)) {
+    await replyReturn(message);
     return;
   }
 
-  const agentId = agentByName(name);
+  const agentId = agentByName(first);
   if (!agentId) {
     const names = listAgents()
       .filter((agent) => !agent.internalOnly)
       .map((agent) => `\`${agent.name}\``)
       .join(" · ");
     await message.reply(
-      `ไม่รู้จัก "${name}" ครับ — มอบให้ได้: ${names}\nหรือ \`/มอบ คืน\` เพื่อกลับค่าเดิม`,
+      `ไม่รู้จัก "${first}" ครับ — มอบงานให้ได้: ${names}\n` +
+        "ใช้แบบนี้: `/มอบ กุ้บกิ้บ ออกคำสั่งไปราชการ ๑๑๓ ครูศุภิสิทธิ์` (แนบไฟล์มาด้วยได้)",
     );
     return;
   }
 
-  // ป้ายชื่อไว้ให้คนอ่านในหน้า /admin/agents — ห้องใส่ # นำหน้าให้รู้ว่าเป็นห้อง
-  const channel = message.channel;
-  const label = channel.isThread()
-    ? channel.name
-    : "name" in channel && channel.name
-      ? `#${channel.name}`
-      : null;
-  await setRoute(here, agentId, label);
+  // อยู่ในห้อง = แตกเธรดใหม่ให้ · อยู่ในเธรดแล้ว = มอบเธรดนี้
+  if (!message.channel.isThread()) {
+    await replyNewThread(message, rest.join(" "), agentId);
+    return;
+  }
 
-  /*
-   * ลองสวมหน้ากากทันทีแล้วบอกผลเลย
-   *
-   * ถ้าบอทไม่มีสิทธิ์ Manage Webhooks ระบบจะถอยไปใช้ชื่อบัญชีบอทเงียบ ๆ ซึ่งถูก
-   * ในแง่ว่างานไม่หาย แต่ผิดในแง่ที่คนสั่งไม่มีทางรู้ว่าทำไมรูปไม่เปลี่ยน —
-   * เคยเสียเวลาไปหนึ่งรอบกับเรื่องนี้มาแล้ว
-   */
-  const voice = await agentVoice(here, agentId);
+  await setRoute(message.channel.id, agentId, message.channel.name);
+  const agent = requireAgent(agentId);
+  const voice = await agentVoice(message.channel.id, agentId);
   await message.reply(
-    `**${requireAgent(agentId).name}** รับงาน${place}ตั้งแต่นี้ไปครับ — พิมพ์สั่งได้เลย` +
-      (voice
-        ? " และจะตอบในชื่อกับรูปของตัวเอง"
-        : "\n⚠️ แต่จะยังขึ้นเป็นชื่อบอทอยู่ เพราะบอทไม่มีสิทธิ์ **Manage Webhooks**" +
-          " ในห้องนี้ — เปิดที่ Server Settings → Roles → role ของบอท") +
+    `**${agent.name}** รับงานเธรดนี้ตั้งแต่นี้ไปครับ — พิมพ์สั่งได้เลย` +
+      (voice || agentBot(agentId) ? " และจะตอบในชื่อกับรูปของตัวเอง" : "") +
       "\nอยากกลับไปเหมือนเดิมพิมพ์ `/คืน`",
   );
 }
+
+/**
+ * งานที่ยังไม่จบ — ตอบด้วยโค้ด ไม่เรียกโมเดล
+ *
+ * "ค้าง" ในที่นี้คือ **ระบบยังทำอยู่หรือรอคิวอยู่** ไม่ใช่ "เอเจ้นท์ถามกลับแล้วรอเราตอบ"
+ * อย่างหลังจบเทิร์นไปแล้วในสายตาระบบ ไม่มีอะไรให้ยกเลิก — ถ้าไม่อยากทำต่อก็แค่
+ * ไม่ตอบ หรือปิดกล่องด้วย `/ปิด`
+ */
+async function replyPendingTasks(message: Message): Promise<void> {
+  const rows = await listPendingTasks();
+  if (rows.length === 0) {
+    await message.reply("ไม่มีงานค้างครับ ว่างทั้งทีม");
+    return;
+  }
+
+  const now = Date.now();
+  const lines = rows.map((row) => {
+    const mins = Math.round((now - row.createdAt.getTime()) / 60000);
+    const age = mins < 1 ? "เพิ่งเข้ามา" : `${mins} นาทีแล้ว`;
+    const who = getAgent(row.agentId)?.name ?? row.agentId;
+    const mark = row.status === "running" ? "⚙️" : "⏳";
+    return (
+      `${mark} \`${row.id.slice(0, 8)}\` **${who}** · ${age}\n` +
+      `   ${row.input.replace(/\s+/g, " ").slice(0, 70)}`
+    );
+  });
+
+  await message.reply(
+    `ค้างอยู่ ${rows.length} งาน (⚙️ กำลังทำ · ⏳ รอคิว)\n${lines.join("\n")}\n\n` +
+      "ยกเลิกด้วย `/ยกเลิก <รหัส>` หรือ `/ยกเลิก ทั้งหมด`",
+  );
+}
+
+/** ยกเลิกงานค้าง — รับรหัสแปดตัวหน้าที่ `/งาน` แสดง */
+async function replyCancel(message: Message, argument: string): Promise<void> {
+  const key = argument.trim().replace(/`/g, "");
+  const rows = await listPendingTasks();
+
+  if (rows.length === 0) {
+    await message.reply("ไม่มีงานค้างให้ยกเลิกครับ");
+    return;
+  }
+
+  if (key.length === 0) {
+    await message.reply(
+      "ระบุรหัสด้วยครับ เช่น `/ยกเลิก 1dd90659` — ดูรหัสได้จาก `/งาน`\n" +
+        "หรือ `/ยกเลิก ทั้งหมด` เพื่อล้างทั้งหมด",
+    );
+    return;
+  }
+
+  if (/^(ทั้งหมด|all)$/i.test(key)) {
+    let done = 0;
+    for (const row of rows) if (await cancelTask(row.id)) done += 1;
+    await message.reply(
+      `ยกเลิกแล้ว ${done} งาน` +
+        (done < rows.length ? ` (อีก ${rows.length - done} งานทำจบไปก่อน)` : ""),
+    );
+    return;
+  }
+
+  const hits = rows.filter((row) => row.id.startsWith(key));
+  if (hits.length === 0) {
+    await message.reply(
+      `ไม่พบงานค้างรหัสขึ้นต้นด้วย \`${key}\` — ดูรหัสที่ใช้ได้จาก \`/งาน\``,
+    );
+    return;
+  }
+  if (hits.length > 1) {
+    await message.reply(
+      `รหัส \`${key}\` ตรงกับ ${hits.length} งาน พิมพ์ให้ยาวขึ้นอีกหน่อยครับ`,
+    );
+    return;
+  }
+
+  const target = hits[0]!;
+  const who = getAgent(target.agentId)?.name ?? target.agentId;
+  await message.reply(
+    (await cancelTask(target.id))
+      ? `ยกเลิกงานของ **${who}** แล้วครับ` +
+        (target.status === "running"
+          ? " — กำลังทำอยู่ จะหยุดเมื่อจบรอบที่ค้างอยู่ (รอบที่จ่ายไปแล้วปล่อยให้จบ)"
+          : " — ยังไม่ได้เริ่ม จึงไม่เสียค่าโมเดลเลย")
+      : "งานนี้ทำจบไปก่อนแล้วครับ ยกเลิกไม่ทัน",
+  );
+}
+
+/** คืนเธรดนี้ให้ตัวตั้งต้น — ห้องไม่เคยเปลี่ยนเจ้าของอยู่แล้ว จึงไม่มีอะไรให้คืน */
+async function replyReturn(message: Message): Promise<void> {
+  if (!message.channel.isThread()) {
+    await message.reply(
+      "ห้องเป็นของโฟ้ดโฟ้ดอยู่แล้วครับ ไม่ต้องคืน — " +
+        "งานของผู้เชี่ยวชาญอยู่ในเธรด สั่งด้วย `/มอบ <ชื่อ> <งาน>`",
+    );
+    return;
+  }
+  await resetRoute(message.channel.id);
+  const back = requireAgent(
+    await resolveAgentForChannel(message.channel.parentId),
+  );
+  await message.reply(`คืนแล้วครับ — **${back.name}** รับงานเธรดนี้ตามปกติ`);
+}
+
 
 /**
  * กล่องที่เปิดค้างอยู่ทั้งหมด

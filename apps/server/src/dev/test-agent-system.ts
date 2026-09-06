@@ -27,6 +27,9 @@ import {
   renderNotes,
 } from "../db/memory.js";
 import {
+  cancelTask,
+  isCancelled,
+  listPendingTasks,
   createTask,
   deleteTask,
   getConversationHistory,
@@ -544,6 +547,43 @@ async function main(): Promise<void> {
     `ได้ ${collected.length} ชุด`,
   );
   inbox.clearBursts();
+
+  /*
+   * ── ยกเลิกงานค้าง ──────────────────────────────────────────
+   *
+   * ยกเลิกไม่ได้ลบ job ออกจากคิว แต่ตั้งสถานะไว้ให้ worker กับรันไทม์เห็นเอง
+   * ถ้าสถานะเพี้ยน งานที่สั่งยกเลิกจะยังเดินหน้าจ่ายค่าโมเดลต่อโดยไม่มีใครรู้
+   */
+  const doomed = await createTask({
+    source: "discord",
+    sourceRef: THREAD,
+    agentId: "fodfod",
+    input: "งานที่จะถูกยกเลิก",
+  });
+
+  const pendingBefore = await listPendingTasks(THREAD);
+  expect(
+    "งานที่เพิ่งสร้างโผล่ในรายการงานค้าง",
+    pendingBefore.some((row) => row.id === doomed.id),
+    `ค้าง ${pendingBefore.length} งาน`,
+  );
+
+  expect(
+    "ยกเลิกงานที่ยังไม่เริ่มได้",
+    (await cancelTask(doomed.id)) && (await isCancelled(doomed.id)),
+    "สถานะเป็น cancelled",
+  );
+  expect(
+    "งานที่ยกเลิกแล้วหลุดจากรายการงานค้าง",
+    !(await listPendingTasks(THREAD)).some((row) => row.id === doomed.id),
+    "ไม่อยู่ในรายการแล้ว",
+  );
+  expect(
+    "ยกเลิกซ้ำไม่ได้ (จบไปแล้ว) — ผู้ใช้ต้องได้คำตอบตามจริง",
+    (await cancelTask(doomed.id)) === false,
+    "คืน false",
+  );
+  await deleteTask(doomed.id);
 
   // ── ที่อยู่ของไฟล์ผลงาน ─────────────────────────────────────────
   await storeOutputFile(parent.id, "ร่างสคริปต์.md", "# ทดสอบ");

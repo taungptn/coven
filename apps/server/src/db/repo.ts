@@ -148,6 +148,72 @@ export async function markTaskFailed(id: string, error: string): Promise<void> {
     .where(eq(tasks.id, id));
 }
 
+export interface PendingTask {
+  id: string;
+  agentId: string;
+  status: string;
+  input: string;
+  stage: string | null;
+  createdAt: Date;
+}
+
+/**
+ * งานที่ยังไม่จบ — เข้าคิวอยู่หรือกำลังทำ
+ *
+ * ใช้ตอบคำถาม "ตอนนี้ค้างอะไรอยู่" จาก Discord โดยไม่ต้องเปิดหน้าเว็บ
+ * ไม่รวมงานที่จบแล้ว เพราะงานที่จบแล้วไม่มีอะไรให้ทำต่อ — ของที่ "รอเราตอบ"
+ * นับเป็นจบในสายตาระบบ (เอเจ้นท์ถามกลับแล้วปิดเทิร์นไป) จึงไม่โผล่ในรายการนี้
+ */
+export async function listPendingTasks(
+  sourceRef?: string,
+): Promise<PendingTask[]> {
+  return db
+    .select({
+      id: tasks.id,
+      agentId: tasks.agentId,
+      status: tasks.status,
+      input: tasks.input,
+      stage: tasks.stage,
+      createdAt: tasks.createdAt,
+    })
+    .from(tasks)
+    .where(
+      and(
+        inArray(tasks.status, ["queued", "running"]),
+        ...(sourceRef ? [eq(tasks.sourceRef, sourceRef)] : []),
+      ),
+    )
+    .orderBy(asc(tasks.createdAt));
+}
+
+/**
+ * ยกเลิกงาน — ตั้งสถานะไว้ให้ทั้ง worker และลูปในรันไทม์เห็น
+ *
+ * ไม่ลบ job ออกจากคิวของ pg-boss เพราะการไปยุ่งกับคิวโดยตรงพลาดแล้วเจ็บกว่า
+ * (ลบผิดใบ หรือลบไม่ทันตอนมันเพิ่งถูกหยิบ) — ใช้วิธีให้ฝั่งที่ทำงานเช็คสถานะเอง
+ * แทน: worker ข้ามใบที่ถูกยกเลิกก่อนเริ่ม และรันไทม์หยุดระหว่างรอบถ้าถูกยกเลิกกลางทาง
+ *
+ * คืน false เมื่อยกเลิกไม่ได้เพราะงานจบไปแล้ว — ผู้เรียกต้องบอกผู้ใช้ตามจริง
+ */
+export async function cancelTask(id: string): Promise<boolean> {
+  const done = await db
+    .update(tasks)
+    .set({ status: "cancelled", error: "ยกเลิกโดยเจ้าของระบบ", finishedAt: new Date() })
+    .where(and(eq(tasks.id, id), inArray(tasks.status, ["queued", "running"])))
+    .returning({ id: tasks.id });
+  return done.length > 0;
+}
+
+/** ถูกสั่งยกเลิกไประหว่างทางไหม — รันไทม์เรียกทุกรอบ */
+export async function isCancelled(id: string): Promise<boolean> {
+  const [row] = await db
+    .select({ status: tasks.status })
+    .from(tasks)
+    .where(eq(tasks.id, id))
+    .limit(1);
+  return row?.status === "cancelled";
+}
+
 /**
  * งานที่ค้างสถานะ running ตอนระบบบูต แปลว่า worker ถูกฆ่าไปพร้อมงานนั้น
  *

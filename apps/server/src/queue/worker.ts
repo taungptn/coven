@@ -1,7 +1,7 @@
 import type { Job } from "pg-boss";
 
 import { getAgent } from "../agents/registry.js";
-import { runAgent } from "../agents/runtime.js";
+import { runAgent, TaskCancelledError } from "../agents/runtime.js";
 import {
   addTaskEvent,
   getConversationHistory,
@@ -26,6 +26,17 @@ async function processTask(taskId: string): Promise<void> {
   const task = await getTask(taskId);
   if (!task) {
     console.error(`[worker] ไม่พบ task ${taskId}`);
+    return;
+  }
+
+  /*
+   * ถูกสั่งยกเลิกระหว่างรอคิว — ข้ามไปเลย ไม่ต้องจ่ายค่าโมเดล
+   *
+   * เช็คที่นี่แทนการลบ job ออกจากคิวของ pg-boss เพราะการยุ่งกับคิวโดยตรง
+   * พลาดแล้วเจ็บกว่า (ลบผิดใบ หรือลบไม่ทันตอนมันเพิ่งถูกหยิบ)
+   */
+  if (task.status === "cancelled") {
+    console.log(`[worker] ข้าม task ${taskId} เพราะถูกยกเลิกไปแล้ว`);
     return;
   }
 
@@ -98,6 +109,11 @@ async function runOne(taskId: string): Promise<void> {
   try {
     await processTask(taskId);
   } catch (error) {
+    // ยกเลิกเองไม่ใช่ความล้มเหลว — สถานะถูกตั้งไว้แล้วตอนสั่ง ไม่ต้องทับและไม่ต้องเตือน
+    if (error instanceof TaskCancelledError) {
+      console.log(`[worker] task ${taskId} ถูกยกเลิกกลางทาง`);
+      return;
+    }
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[worker] task ${taskId} ล้มเหลว:`, error);
 
