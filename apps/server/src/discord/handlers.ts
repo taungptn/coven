@@ -2,20 +2,17 @@ import type { Message } from "discord.js";
 
 import { config } from "../config.js";
 import { ensureProject } from "../db/projects.js";
-import { addTaskEvent, addTaskFile, createTask } from "../db/repo.js";
+import { addTaskEvent, createTask } from "../db/repo.js";
 import {
   explicitRoute,
   listenChannels,
   resolveAgentForChannel,
 } from "../db/routes.js";
 import { enqueueTask } from "../queue/index.js";
-import { guessMimeType, storeTaskFile } from "../storage/files.js";
 import { handleAdminCommand } from "./admin-commands.js";
+import { storeAttachments } from "./attachments.js";
 import { collectMessage, setBurstHandler } from "./inbox.js";
 import { reactAs } from "./voices.js";
-
-/** ไฟล์แนบใหญ่กว่านี้ไม่ดาวน์โหลด */
-const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
 const DEFAULT_PROMPT_WITH_FILES = "ช่วยดูไฟล์ที่แนบมาให้หน่อย";
 
@@ -163,45 +160,7 @@ async function startTaskFromBurst(messages: Message[]): Promise<void> {
     messageCount: messages.length,
   });
 
-  for (const attachment of attachments) {
-    try {
-      if (attachment.size > MAX_ATTACHMENT_BYTES) {
-        await addTaskEvent(
-          task.id,
-          "queued",
-          `ข้ามไฟล์ ${attachment.name} เพราะใหญ่เกิน 20MB`,
-        );
-        continue;
-      }
-
-      const response = await fetch(attachment.url);
-      if (!response.ok) {
-        throw new Error(`ดาวน์โหลดไม่สำเร็จ (HTTP ${response.status})`);
-      }
-
-      const data = Buffer.from(await response.arrayBuffer());
-      const stored = await storeTaskFile(task.id, attachment.name, data);
-
-      await addTaskFile({
-        taskId: task.id,
-        filename: stored.filename,
-        storagePath: stored.storagePath,
-        mimeType: guessMimeType(
-          stored.filename,
-          attachment.contentType ?? undefined,
-        ),
-        sizeBytes: stored.sizeBytes,
-        sha256: stored.sha256,
-      });
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      await addTaskEvent(
-        task.id,
-        "queued",
-        `เก็บไฟล์ ${attachment.name} ไม่สำเร็จ: ${detail}`,
-      );
-    }
-  }
+  await storeAttachments(task.id, attachments);
 
   await enqueueTask(task.id);
   // อีโมจิรับงานก็ควรเป็นของเจ้าของห้อง ด้วยเหตุผลเดียวกับจุดสามจุด
