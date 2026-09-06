@@ -1,5 +1,7 @@
 import type { Message } from "discord.js";
 
+import { typingAs } from "./voices.js";
+
 /**
  * รวมข้อความที่พิมพ์ติด ๆ กันให้เป็นงานเดียว
  *
@@ -103,13 +105,20 @@ export function collectMessage(message: Message): void {
   }
 
   /**
-   * จุดสามจุดของบอทระหว่างรอ — บอกว่า "ได้ยินแล้ว กำลังรอให้พิมพ์จบ"
+   * จุดสามจุดระหว่างรอ — บอกว่า "ได้ยินแล้ว กำลังรอให้พิมพ์จบ"
    *
    * ไม่มีอันนี้ ช่วงรอจะดูเหมือนบอทเงียบหาย ซึ่งแย่กว่าตอบช้า
+   *
+   * ต้องเป็นชื่อ **เจ้าของห้อง** ไม่ใช่บอทหลัก — ไม่งั้นพิมพ์ในห้องกุ้บกิ้บแล้วขึ้นว่า
+   * "โฟ้ดโฟ้ดกำลังพิมพ์" ทุกครั้ง ซึ่งขัดกับที่แยกห้องกันไว้ตั้งแต่ต้น
    */
-  if ("sendTyping" in message.channel) {
-    void message.channel.sendTyping().catch(() => undefined);
-  }
+  const channel = message.channel;
+  const parentId = channel.isThread() ? channel.parentId : null;
+  void typingAs(channel.id, parentId).then((sent) => {
+    if (!sent && "sendTyping" in channel) {
+      void channel.sendTyping().catch(() => undefined);
+    }
+  });
 
   schedule(key, wait);
 }

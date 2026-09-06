@@ -516,7 +516,13 @@ async function main(): Promise<void> {
     ({
       content: text,
       author: { id: "owner" },
-      channel: { id: "burst-test", sendTyping: async () => undefined },
+      // ต้องมี isThread กับ parentId เหมือนของจริง — inbox ใช้หาว่าใครควรขึ้นจุดสามจุด
+      channel: {
+        id: "burst-test",
+        parentId: null,
+        isThread: () => false,
+        sendTyping: async () => undefined,
+      },
       attachments: { size: files },
     }) as never;
 

@@ -12,6 +12,7 @@ import { enqueueTask } from "../queue/index.js";
 import { guessMimeType, storeTaskFile } from "../storage/files.js";
 import { handleAdminCommand } from "./admin-commands.js";
 import { collectMessage, setBurstHandler } from "./inbox.js";
+import { reactAs } from "./voices.js";
 
 /** ไฟล์แนบใหญ่กว่านี้ไม่ดาวน์โหลด */
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
@@ -203,7 +204,12 @@ async function startTaskFromBurst(messages: Message[]): Promise<void> {
   }
 
   await enqueueTask(task.id);
-  await first.react("⏳").catch(() => undefined);
+  // อีโมจิรับงานก็ควรเป็นของเจ้าของห้อง ด้วยเหตุผลเดียวกับจุดสามจุด
+  // routeChannelId คือห้องแม่เมื่ออยู่ในเธรด และเป็นห้องตัวเองเมื่ออยู่ในห้อง
+  // ซึ่งตรงกับที่ restOfPlace ต้องการพอดีทั้งสองกรณี
+  if (!(await reactAs(channel.id, routeChannelId, first.id, "⏳"))) {
+    await first.react("⏳").catch(() => undefined);
+  }
 }
 
 setBurstHandler(startTaskFromBurst);

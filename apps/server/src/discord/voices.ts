@@ -164,6 +164,57 @@ export async function setupAgentBots(): Promise<void> {
   }
 }
 
+/**
+ * ใครควรเป็นคนแสดงตัวที่ตรงนี้ — ใช้กับจุดสามจุดและอีโมจิรับงาน
+ *
+ * สองอย่างนั้นเกิด **ก่อน** โมเดลทำงาน จึงส่งผ่าน sendResult ไม่ได้ แต่คนเห็นก่อนเพื่อน
+ * ปล่อยให้เป็นบอทหลักคือให้โฟ้ดโฟ้ดโผล่ในห้องของกุ้บกิ้บทุกครั้งที่พิมพ์
+ */
+async function restOfPlace(
+  channelId: string,
+  parentId: string | null,
+): Promise<REST | undefined> {
+  const agentId =
+    (await explicitRoute(channelId)) ??
+    (await resolveAgentForChannel(parentId ?? channelId));
+  return agentBot(agentId);
+}
+
+/** จุดสามจุด "กำลังพิมพ์…" ในนามเจ้าของห้อง */
+export async function typingAs(
+  channelId: string,
+  parentId: string | null,
+): Promise<boolean> {
+  try {
+    const rest = await restOfPlace(channelId, parentId);
+    if (!rest) return false;
+    await rest.post(Routes.channelTyping(channelId));
+    return true;
+  } catch {
+    // จุดสามจุดหายไปไม่ใช่เรื่องใหญ่ ไม่ต้องรกด้วย log
+    return false;
+  }
+}
+
+/** ติดอีโมจิรับงานในนามเจ้าของห้อง */
+export async function reactAs(
+  channelId: string,
+  parentId: string | null,
+  messageId: string,
+  emoji: string,
+): Promise<boolean> {
+  try {
+    const rest = await restOfPlace(channelId, parentId);
+    if (!rest) return false;
+    await rest.put(
+      Routes.channelMessageOwnReaction(channelId, messageId, encodeURIComponent(emoji)),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /* ── ชั้นที่ ๒: webhook ─────────────────────────────────────── */
 
 /** webhook ที่สร้างไว้แล้ว — คีย์คือ "ห้องแม่:เอเจ้นท์" */
