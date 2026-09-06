@@ -11,6 +11,7 @@ import { handleDiscordMessage } from "./handlers.js";
 import { closeProject, getProject } from "../db/projects.js";
 import { resetRoute } from "../db/routes.js";
 import { clearBursts, extendForTyping } from "./inbox.js";
+import { clearWebhookCache } from "./webhooks.js";
 
 let client: Client | undefined;
 
@@ -88,6 +89,8 @@ export async function startDiscordBot(): Promise<void> {
 
 export async function stopDiscordBot(): Promise<void> {
   clearBursts();
+  // webhook ที่แคชไว้ผูกกับ client ตัวเก่า ใช้ต่อกับ client ตัวใหม่ไม่ได้
+  clearWebhookCache();
   if (!client) return;
   await client.destroy();
   client = undefined;

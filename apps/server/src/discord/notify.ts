@@ -10,6 +10,7 @@ import { getTask } from "../db/repo.js";
 import type { MonitoredDocumentRow, TaskRow } from "../db/schema.js";
 import { listOutputFiles } from "../storage/files.js";
 import { fetchSendableChannel } from "./bot.js";
+import { agentVoice } from "./webhooks.js";
 
 /** Discord จำกัดข้อความละ 2000 ตัวอักษร — ยาวกว่านี้ส่งเป็นไฟล์แทน */
 const DISCORD_MESSAGE_LIMIT = 2000;
@@ -49,33 +50,54 @@ function replyTo(messageId: string | null | undefined) {
     : {};
 }
 
-/** ส่งข้อความ ถ้ายาวเกินลิมิตให้แนบเป็นไฟล์ .md แทน */
+/**
+ * ส่งผลงานกลับ ถ้ายาวเกินลิมิตให้แนบเป็นไฟล์ .md แทน
+ *
+ * สองทางส่ง เลือกตามว่าเอเจ้นท์เป็นเจ้าของที่ตรงนั้นไหม:
+ *
+ *   **เป็นเจ้าของ** → ส่งผ่าน webhook พูดในนามตัวเองพร้อมรูป ไม่ต้องมีป้ายชื่อ
+ *   **ไม่ใช่**       → ส่งด้วยบัญชีบอท ติดป้ายชื่อ และ **ตอบใต้ข้อความที่สั่ง**
+ *
+ * เหตุผลที่ไม่ใช้ webhook ทุกที่อยู่ที่ discord/webhooks.ts — สรุปสั้น ๆ คือ
+ * webhook ตอบแบบ reply ไม่ได้ ซึ่งในห้องที่มีหลายเรื่องค้างพร้อมกันคือสิ่งที่ขาดไม่ได้
+ */
 async function sendResult(
   channelId: string,
-  text: string,
+  agentId: string,
+  body: string,
   filenameBase: string,
   extraFiles: AttachmentBuilder[] = [],
   replyToId?: string | null,
 ): Promise<void> {
-  const channel = await fetchSendableChannel(channelId);
-  if (!channel) return;
+  const voice = await agentVoice(channelId, agentId);
+  const text = voice ? body : `${speakerLabel(agentId)}\n${body}`;
 
-  if (text.length <= DISCORD_MESSAGE_LIMIT) {
-    await channel.send({
-      content: text,
-      ...(extraFiles.length > 0 ? { files: extraFiles } : {}),
-      ...replyTo(replyToId),
+  const overflow =
+    text.length > DISCORD_MESSAGE_LIMIT
+      ? new AttachmentBuilder(Buffer.from(text, "utf8"), {
+          name: `${filenameBase}.md`,
+        })
+      : undefined;
+  const content = overflow
+    ? `${text.slice(0, DISCORD_MESSAGE_LIMIT - 200)}\n\n…(ยาวเกินขีดจำกัด ดูฉบับเต็มในไฟล์แนบ)`
+    : text;
+  const files = [...(overflow ? [overflow] : []), ...extraFiles];
+
+  if (voice) {
+    await voice.webhook.send({
+      content,
+      username: voice.username,
+      ...(files.length > 0 ? { files } : {}),
+      ...(voice.threadId ? { threadId: voice.threadId } : {}),
     });
     return;
   }
 
-  const attachment = new AttachmentBuilder(Buffer.from(text, "utf8"), {
-    name: `${filenameBase}.md`,
-  });
-  const preview = `${text.slice(0, DISCORD_MESSAGE_LIMIT - 200)}\n\n…(ยาวเกินขีดจำกัด ดูฉบับเต็มในไฟล์แนบ)`;
+  const channel = await fetchSendableChannel(channelId);
+  if (!channel) return;
   await channel.send({
-    content: preview,
-    files: [attachment, ...extraFiles],
+    content,
+    ...(files.length > 0 ? { files } : {}),
     ...replyTo(replyToId),
   });
 }
@@ -96,7 +118,8 @@ export async function notifyTaskFinished(
 
     await sendResult(
       task.sourceRef,
-      `${speakerLabel(task.agentId)}\n${task.result}`,
+      task.agentId,
+      task.result,
       `task-${task.id.slice(0, 8)}`,
       attachments,
       task.sourceMessageId,
@@ -122,11 +145,14 @@ export async function notifyTaskFailed(
   const task = await getTask(taskId);
 
   if (task?.source === "discord" && task.sourceRef) {
-    const channel = await fetchSendableChannel(task.sourceRef);
-    await channel?.send({
-      content: `⚠️ ${speakerLabel(task.agentId)} ทำงานไม่สำเร็จ: ${message.slice(0, 1800)}`,
-      ...replyTo(task.sourceMessageId),
-    });
+    await sendResult(
+      task.sourceRef,
+      task.agentId,
+      `⚠️ ทำงานไม่สำเร็จ: ${message.slice(0, 1800)}`,
+      `task-${taskId.slice(0, 8)}-error`,
+      [],
+      task.sourceMessageId,
+    );
   }
 
   const alerts = await fetchSendableChannel(config.discord.channels.alerts);
