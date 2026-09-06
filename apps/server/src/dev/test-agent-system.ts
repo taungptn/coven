@@ -465,6 +465,48 @@ async function main(): Promise<void> {
   );
   await deleteTask(roomTask.id);
 
+  /*
+   * ── รวมข้อความที่พิมพ์ติด ๆ กันเป็นงานเดียว ─────────────────────
+   *
+   * คนสั่งงานพิมพ์เป็นชุด (พิมพ์ → ลากไฟล์มาวาง → พิมพ์ต่อ) ถ้าสร้างงานตั้งแต่
+   * ข้อความแรก จะจ่ายค่าโมเดลไปกับข้อมูลครึ่งเดียวแล้วได้ไฟล์ที่ใช้ไม่ได้
+   *
+   * ตั้งเวลารอสั้น ๆ ผ่าน env เพื่อให้เทสต์จบเร็ว — ค่าจริงอยู่ที่ discord/inbox.ts
+   */
+  process.env.DISCORD_BURST_MS = "60";
+  const inbox = await import("../discord/inbox.js");
+  const collected: number[] = [];
+  inbox.setBurstHandler(async (messages) => {
+    collected.push(messages.length);
+  });
+
+  const fakeMessage = (text: string, files = 0) =>
+    ({
+      content: text,
+      author: { id: "owner" },
+      channel: { id: "burst-test", sendTyping: async () => undefined },
+      attachments: { size: files },
+    }) as never;
+
+  inbox.collectMessage(fakeMessage("ออกคำสั่งไปราชการ"));
+  inbox.collectMessage(fakeMessage("", 1));
+  inbox.collectMessage(fakeMessage("ครูศุภิสิทธิ์"));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(
+    "สามข้อความติดกันกลายเป็นงานเดียว ไม่ใช่สามงาน",
+    collected.length === 1 && collected[0] === 3,
+    `ได้ ${collected.length} ชุด · ${collected.join(",")} ข้อความ`,
+  );
+
+  inbox.collectMessage(fakeMessage("อีกเรื่องหนึ่ง"));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(
+    "เรื่องใหม่หลังเงียบแล้ว แยกเป็นอีกงาน",
+    collected.length === 2 && collected[1] === 1,
+    `ได้ ${collected.length} ชุด`,
+  );
+  inbox.clearBursts();
+
   // ── ที่อยู่ของไฟล์ผลงาน ─────────────────────────────────────────
   await storeOutputFile(parent.id, "ร่างสคริปต์.md", "# ทดสอบ");
   const fromChild = await listOutputFiles(child.rootTaskId ?? child.id);

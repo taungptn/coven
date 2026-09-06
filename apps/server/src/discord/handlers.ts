@@ -7,6 +7,7 @@ import { listenChannels, resolveAgentForChannel } from "../db/routes.js";
 import { enqueueTask } from "../queue/index.js";
 import { guessMimeType, storeTaskFile } from "../storage/files.js";
 import { handleAdminCommand } from "./admin-commands.js";
+import { collectMessage, setBurstHandler } from "./inbox.js";
 
 /** ไฟล์แนบใหญ่กว่านี้ไม่ดาวน์โหลด */
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
@@ -52,6 +53,24 @@ export async function handleDiscordMessage(message: Message): Promise<void> {
     }
   }
 
+  /*
+   * ผ่านด่านแล้วยังไม่สร้างงาน — เข้าคิวรวมกับข้อความที่ตามมาก่อน
+   *
+   * คนสั่งงานพิมพ์เป็นชุด (พิมพ์ → ลากไฟล์มาวาง → พิมพ์ต่อ) ถ้าสร้างงานตั้งแต่
+   * ข้อความแรก งานจะเริ่มโดยไม่มีไฟล์ แล้วจ่ายค่าโมเดลไปกับข้อมูลครึ่งเดียว
+   * รายละเอียดอยู่ที่ discord/inbox.ts
+   */
+  collectMessage(message);
+}
+
+/** งานหนึ่งใบต่อหนึ่งชุดข้อความ — เรียกจาก inbox.ts เมื่อผู้ใช้พิมพ์จบแล้ว */
+async function startTaskFromBurst(messages: Message[]): Promise<void> {
+  const first = messages[0];
+  if (!first) return;
+
+  const channel = first.channel;
+  const acceptedChannels = await listenChannels();
+
   let sourceRef: string;
   /** ห้องต้นทางจริง — thread ใช้เส้นทางของห้องแม่ ไม่ใช่ของตัว thread เอง */
   let routeChannelId: string;
@@ -75,16 +94,21 @@ export async function handleDiscordMessage(message: Message): Promise<void> {
     return;
   }
 
-  const input = message.content.trim();
-  if (input.length === 0 && message.attachments.size === 0) return;
+  // ทุกข้อความในชุดต่อกันเป็นโจทย์เดียว ไฟล์จากทุกข้อความรวมเป็นกองเดียว
+  const input = messages
+    .map((row) => row.content.trim())
+    .filter((text) => text.length > 0)
+    .join("\n");
+  const attachments = messages.flatMap((row) => [...row.attachments.values()]);
+  if (input.length === 0 && attachments.length === 0) return;
 
   const agentId = await resolveAgentForChannel(routeChannelId);
 
   const task = await createTask({
     source: "discord",
     sourceRef,
-    // ตอบกลับใต้ข้อความนี้ ไม่ใช่ตอบลอย ๆ — ในห้องมีหลายเรื่องค้างพร้อมกันได้
-    sourceMessageId: message.id,
+    // ตอบใต้ข้อความ **แรก** ของชุด — จุดที่ผู้ใช้เริ่มเรื่องนี้ ไม่ใช่ไฟล์ใบสุดท้าย
+    sourceMessageId: first.id,
     agentId,
     input: input.length > 0 ? input : DEFAULT_PROMPT_WITH_FILES,
   });
@@ -93,9 +117,10 @@ export async function handleDiscordMessage(message: Message): Promise<void> {
     channelId: channel.id,
     threadId: sourceRef,
     agentId,
+    messageCount: messages.length,
   });
 
-  for (const attachment of message.attachments.values()) {
+  for (const attachment of attachments) {
     try {
       if (attachment.size > MAX_ATTACHMENT_BYTES) {
         await addTaskEvent(
@@ -136,5 +161,7 @@ export async function handleDiscordMessage(message: Message): Promise<void> {
   }
 
   await enqueueTask(task.id);
-  await message.react("⏳").catch(() => undefined);
+  await first.react("⏳").catch(() => undefined);
 }
+
+setBurstHandler(startTaskFromBurst);

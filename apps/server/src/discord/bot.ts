@@ -8,6 +8,7 @@ import {
 
 import { config } from "../config.js";
 import { handleDiscordMessage } from "./handlers.js";
+import { clearBursts, extendForTyping } from "./inbox.js";
 
 let client: Client | undefined;
 
@@ -28,6 +29,8 @@ export async function startDiscordBot(): Promise<void> {
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.MessageContent,
+      // ต้องรู้ว่ายังพิมพ์อยู่ไหม เพื่อรอให้พิมพ์จบก่อนเริ่มงาน (ดู discord/inbox.ts)
+      GatewayIntentBits.GuildMessageTyping,
     ],
     partials: [Partials.Channel, Partials.Message],
   });
@@ -42,6 +45,16 @@ export async function startDiscordBot(): Promise<void> {
     });
   });
 
+  /**
+   * ยังพิมพ์อยู่ = ยังสั่งไม่จบ ต่อเวลารอให้
+   *
+   * ไม่มีอันนี้ ระบบจะเริ่มงานตอนที่คนหยุดพิมพ์ไปคิดสองสามวินาที
+   * ซึ่งเป็นจังหวะที่เจอบ่อยที่สุดตอนกำลังพิมพ์ประโยคยาว ๆ
+   */
+  instance.on(Events.TypingStart, (typing) => {
+    extendForTyping(typing.channel.id, typing.user.id);
+  });
+
   instance.on(Events.Error, (error) => {
     console.error("[discord] client error:", error);
   });
@@ -51,6 +64,7 @@ export async function startDiscordBot(): Promise<void> {
 }
 
 export async function stopDiscordBot(): Promise<void> {
+  clearBursts();
   if (!client) return;
   await client.destroy();
   client = undefined;
