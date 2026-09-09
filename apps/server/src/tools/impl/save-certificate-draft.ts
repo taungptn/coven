@@ -120,6 +120,18 @@ export async function makeSaveCertificateDraft(ctx: ToolContext) {
         .positive()
         .optional()
         .describe("จำนวนชั่วโมงตามที่ระบุบนใบ ไม่ระบุให้เว้นว่าง ห้ามเดาจากจำนวนวัน"),
+      corners: z
+        .array(z.tuple([z.number(), z.number()]))
+        .length(4)
+        .optional()
+        .describe(
+          "สี่มุมของ **ขอบกระดาษ** เกียรติบัตรในภาพ เป็นสัดส่วน 0–1 ของความกว้างและความสูง " +
+            "เรียงตาม **ทิศที่คนอ่านตัวหนังสือ** คือ ซ้ายบน → ขวาบน → ขวาล่าง → ซ้ายล่าง " +
+            "ของตัวหนังสือ ไม่ใช่ของภาพ — ใบที่วางตะแคงหรือกลับหัว มุมซ้ายบนของตัวหนังสือ " +
+            "จะไม่ได้อยู่มุมซ้ายบนของภาพ ระบบใช้ลำดับนี้ตั้งใบให้ตรงเอง " +
+            "จับขอบกระดาษ ไม่ใช่ขอบแฟ้ม ขอบโต๊ะ หรือกรอบลายทอง " +
+            "ไม่แน่ใจให้เว้นว่าง — เก็บภาพเต็มยังใช้งานได้ ตัดผิดคือใบเสีย",
+        ),
       isCertificate: z
         .boolean()
         .default(true)
@@ -259,6 +271,8 @@ export async function makeSaveCertificateDraft(ctx: ToolContext) {
         sourceRef: submitter.sourceRef,
         organizerNames,
         eventName: input.eventName ?? null,
+        // ความถูกต้องของสี่มุมตรวจในชั้นภาพ (storage/perspective.ts) ไม่ตรวจซ้ำที่นี่
+        corners: input.corners ? { corners: input.corners } : undefined,
       });
 
       ctx.onToolCall(

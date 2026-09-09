@@ -4,6 +4,7 @@ import { recordTypeInfo } from "../../db/record-types.js";
 import { config } from "../../config.js";
 import { sanitizeFilename } from "../../storage/files.js";
 import { normalizeForDrive } from "../../storage/images.js";
+import type { Quad } from "../../storage/perspective.js";
 import { getDriveClient, type UploadedFile } from "./client.js";
 
 /**
@@ -69,6 +70,8 @@ export function buildImageFilename(args: {
   originalFilename: string | null;
   /** นามสกุลตามไฟล์ที่จะอัปจริง ไม่ใช่ของต้นฉบับ — ย่อแล้วเป็น JPEG เสมอ */
   mimeType?: string;
+  /** ต่อท้ายชื่อก่อนนามสกุล — ใช้กับสำเนาต้นฉบับที่เก็บคู่กับใบที่ตัดแล้ว */
+  suffix?: string;
 }): string {
   const date = args.startDate.replace(/-/g, "");
   const extension = args.mimeType
@@ -81,7 +84,7 @@ export function buildImageFilename(args: {
     shortTitle(args.title),
     args.code,
   ].join("-");
-  return sanitizeFilename(`${name}${extension}`);
+  return sanitizeFilename(`${name}${args.suffix ?? ""}${extension}`);
 }
 
 export interface UploadRecordImageArgs {
@@ -97,6 +100,13 @@ export interface UploadRecordImageArgs {
   originalFilename: string | null;
   mimeType: string;
   data: Buffer;
+  /**
+   * กรอบเกียรติบัตรสี่มุมที่โมเดลอ่านได้ — มีเฉพาะทาง LINE
+   *
+   * ทางที่ผู้ดูแลอัปเองจากหน้าเว็บ และสคริปต์กวาดของค้าง (upload-drive-backlog)
+   * ไม่มีค่านี้ ก็ย่อเฉย ๆ เหมือนเดิม ไม่ใช่ข้อผิดพลาด
+   */
+  corners?: Quad;
 }
 
 /**
@@ -131,10 +141,12 @@ export async function uploadRecordImage(
    */
   let data = args.data;
   let mimeType = args.mimeType;
+  let cropped = false;
   try {
-    const normalized = await normalizeForDrive(args.data);
+    const normalized = await normalizeForDrive(args.data, args.corners);
     data = normalized.data;
     mimeType = normalized.mimeType;
+    cropped = normalized.cropped;
   } catch (error) {
     console.error("[drive] ปรับขนาดภาพไม่สำเร็จ อัปต้นฉบับแทน:", error);
   }
@@ -146,5 +158,34 @@ export async function uploadRecordImage(
     mimeType,
     data,
   });
+
+  /**
+   * ตัดกรอบแล้วต้องเก็บภาพเต็มไว้ด้วยเสมอ
+   *
+   * ไฟล์บนดิสก์ถูกลบทิ้งทันทีหลังอัปสำเร็จ (ดู discardLocalCopy) ถ้าไม่เก็บภาพเต็ม
+   * ไว้ที่นี่ ใบที่ตัดพลาดจะกู้ไม่ได้เลย — และการย้อนโค้ดกลับก็ไม่ช่วยอะไร
+   * เพราะภาพต้นฉบับหายไปแล้ว นี่คือทางย้อนกลับระดับข้อมูล ไม่ใช่ระดับโค้ด
+   *
+   * ย่อด้วยเหมือนกัน (ไม่ส่งกรอบไป) — เก็บไว้เป็นหลักฐาน ไม่ใช่เก็บไว้ให้เปลืองที่
+   * ล้มเหลวก็ปล่อยผ่าน ใบที่ตัดแล้วขึ้นไปเรียบร้อยแล้ว ไม่ควรพังตามกัน
+   */
+  if (cropped) {
+    try {
+      const full = await normalizeForDrive(args.data);
+      await client.uploadFile({
+        folderId: staffFolder,
+        filename: buildImageFilename({
+          ...args,
+          mimeType: full.mimeType,
+          suffix: "-เต็มภาพ",
+        }),
+        mimeType: full.mimeType,
+        data: full.data,
+      });
+    } catch (error) {
+      console.error("[drive] เก็บสำเนาภาพเต็มไม่สำเร็จ:", error);
+    }
+  }
+
   return { ...uploaded, filename };
 }

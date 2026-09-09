@@ -14,7 +14,8 @@ import { join } from "node:path";
 
 import sharp from "sharp";
 
-import { cropToQuad } from "../storage/perspective.js";
+import { normalizeForDrive } from "../storage/images.js";
+import { cropToQuad, MARGIN } from "../storage/perspective.js";
 
 const CERT_W = 1200;
 const CERT_H = 848;
@@ -196,8 +197,42 @@ check(
 );
 check("ใช้เวลาไม่เกิน ๓ วินาที", elapsed < 3000, elapsed + " ms");
 
-const diff = await meanDiff(result.data, cert, CERT_W, CERT_H);
+/**
+ * เทียบเฉพาะส่วนในของผลลัพธ์ เพราะกรอบถูกขยายเผื่อไว้ MARGIN
+ *
+ * ใบต้นฉบับจึงไปอยู่ตรงกลางของภาพผลลัพธ์ในสัดส่วน 1/(1+MARGIN)
+ * ถ้าเทียบทั้งภาพ ค่าที่วัดได้คือความกว้างของมาร์จิน ไม่ใช่ความแม่นของการดัด
+ */
+const inner = await sharp(result.data)
+  .extract({
+    left: Math.round((result.width * MARGIN) / (2 * (1 + MARGIN))),
+    top: Math.round((result.height * MARGIN) / (2 * (1 + MARGIN))),
+    width: Math.round(result.width / (1 + MARGIN)),
+    height: Math.round(result.height / (1 + MARGIN)),
+  })
+  .toBuffer();
+
+const diff = await meanDiff(inner, cert, CERT_W, CERT_H);
 check("ภาพที่ดัดกลับตรงกับใบต้นฉบับ", diff < 14, "ต่างเฉลี่ย " + diff.toFixed(1) + "/255");
+
+/**
+ * มาร์จินต้องมีอยู่จริง — ขอบของผลลัพธ์ต้องเป็นพื้นหลัง ไม่ใช่ตัวใบ
+ *
+ * ข้อนี้คือหลักประกันว่าตัวหนังสือจะไม่ถูกตัดขาดเมื่อโมเดลอ่านมุมพลาดเล็กน้อย
+ * พื้นหลังของภาพทดสอบเป็นสีเทา 90 ส่วนใบเป็นกระดาษสว่าง แยกกันชัด
+ */
+/**
+ * ต้องเขียนเป็นบัฟเฟอร์ก่อนแล้วค่อยเรียก stats()
+ *
+ * stats() ของ sharp อ่านจาก **ภาพต้นทาง** ไม่สนใจ extract ที่ต่อไว้ในไปป์ —
+ * เรียกติดกันจะได้ค่าของทั้งภาพ แล้วเทสต์ผ่านหรือไม่ผ่านด้วยเหตุผลที่ไม่เกี่ยวกับขอบเลย
+ */
+const strip = await sharp(result.data)
+  .extract({ left: 0, top: 0, width: result.width, height: 4 })
+  .toBuffer();
+const edge = await sharp(strip).stats();
+const edgeMean = edge.channels.reduce((sum, c) => sum + c.mean, 0) / edge.channels.length;
+check("ขอบผลลัพธ์เป็นพื้นหลัง (มาร์จินทำงาน)", edgeMean < 140, "ค่าเฉลี่ยขอบบน " + edgeMean.toFixed(0));
 
 for (const [corner, expected] of [
   ["tl", "แดง"],
@@ -276,6 +311,39 @@ check(
   "กรอบแนวตั้ง → ได้ผลลัพธ์แนวตั้ง",
   upright.skipped === null && upright.height > upright.width,
   upright.skipped ?? upright.width + "×" + upright.height,
+);
+
+/**
+ * รอยต่อที่ต่อเข้าระบบจริง — ทุกไฟล์ที่ขึ้น Drive ผ่าน normalizeForDrive ทางเดียว
+ *
+ * ตรวจตรงนี้ด้วยเพราะเป็นจุดที่ "ส่งกรอบมา" กับ "ไม่ได้ส่งกรอบมา" แยกทางกัน
+ * และเป็นจุดที่ถ้าพลาด ใบของครูจริงจะเสียทันทีโดยไม่มีเทสต์อื่นดักไว้เลย
+ */
+const plain = await normalizeForDrive(photo);
+check(
+  "ไม่ส่งกรอบ → ย่อเฉย ๆ เหมือนเดิม",
+  !plain.cropped && plain.cropSkipped === null && Math.max(plain.width, plain.height) === 1920,
+  plain.width + "×" + plain.height,
+);
+
+const withQuad = await normalizeForDrive(photo, { corners: normalized });
+check(
+  "ส่งกรอบที่ใช้ได้ → ตัดให้",
+  withQuad.cropped && Math.abs(withQuad.width / withQuad.height - 297 / 210) < 0.01,
+  withQuad.width + "×" + withQuad.height,
+);
+
+/**
+ * กรอบใช้ไม่ได้ต้อง **ไม่ทำให้ทั้งเส้นล้ม** — ต้องได้ภาพเต็มที่ย่อแล้วกลับมาแทน
+ * ครูส่งรูปมาแล้ว งานเขาต้องถูกบันทึก ต่อให้โมเดลอ่านมุมมั่วก็ตาม
+ */
+const badQuad = await normalizeForDrive(photo, {
+  corners: [...normalized].reverse() as [number, number][],
+});
+check(
+  "กรอบใช้ไม่ได้ → ถอยไปใช้ภาพเต็ม ไม่ล้ม",
+  !badQuad.cropped && badQuad.cropSkipped !== null && badQuad.data.length > 0,
+  badQuad.cropSkipped ?? "ไม่ได้บอกเหตุผล",
 );
 
 /**

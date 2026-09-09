@@ -19,6 +19,7 @@ import { notifyAlert } from "../discord/notify.js";
 import { uploadRecordImage } from "../integrations/drive/folders.js";
 import { discardLocalCopy } from "./remove.js";
 import { guessMimeType, readStoredFile } from "../storage/files.js";
+import type { Quad } from "../storage/perspective.js";
 
 /**
  * การบันทึกผลงานลงฐานข้อมูลจริง — เรียกจาก save_certificate_draft ทันทีหลังอ่านใบเสร็จ
@@ -43,6 +44,8 @@ export async function confirmDraftForTeacher(args: {
   /** รายชื่อหน่วยงานที่แยกไว้แล้ว — ตัวที่ใช้ทำรายงาน */
   organizerNames?: string[];
   eventName?: string | null;
+  /** กรอบเกียรติบัตรสี่มุมที่โมเดลอ่านได้ — ส่งต่อไปให้ Drive ตัดขอบก่อนเก็บ */
+  corners?: Quad;
 }): Promise<ConfirmOutcome> {
   const code = args.code.trim().toUpperCase();
 
@@ -155,6 +158,7 @@ export async function confirmDraftForTeacher(args: {
     title: draft.title,
     startDate: draft.startDate,
     recordType: draft.recordType,
+    corners: args.corners,
   }).catch(async (error: unknown) => {
     const detail = error instanceof Error ? error.message : String(error);
     console.error("[drive] อัปไฟล์ล้มเหลว:", error);
@@ -189,6 +193,7 @@ async function uploadToDrive(args: {
   title: string;
   startDate: string;
   recordType: string;
+  corners?: Quad;
 }): Promise<void> {
   const { draft } = args;
   if (!draft.imageStoragePath) return;
@@ -209,6 +214,7 @@ async function uploadToDrive(args: {
     originalFilename: draft.imageFilename,
     mimeType: guessMimeType(draft.imageFilename ?? "cert.jpg"),
     data,
+    corners: args.corners,
   });
 
   if (!uploaded) return; // ยังไม่ได้ตั้งค่า Drive

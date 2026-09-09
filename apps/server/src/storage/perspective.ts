@@ -31,6 +31,18 @@ const A4_RATIO = 297 / 210;
  */
 const MIN_AREA_RATIO = 0.2;
 
+/**
+ * ขยายกรอบออกจากจุดกึ่งกลางกี่ส่วน ก่อนตัดจริง
+ *
+ * โมเดลอ่านมุมพลาดระดับ ๒–๓% ของความกว้างเป็นเรื่องปกติ (วัดจากรูปทดสอบจริง:
+ * กะขอบขวาไว้ที่ 0.945 ค่าจริง 0.911) และความเสียหายสองทางไม่เท่ากันเลย —
+ * เผื่อมากไปได้ขอบโต๊ะติดมาบาง ๆ ซึ่งไม่มีใครเดือดร้อน
+ * เผื่อน้อยไปตัดตัวหนังสือขาด ครูต้องส่งใหม่ = จ่ายค่าอ่านซ้ำทั้งใบ
+ *
+ * ขยายจากจุดกึ่งกลางจึงได้สัดส่วนเดิม ไม่ต้องรู้ว่าด้านไหนคือด้านไหน
+ */
+export const MARGIN = 0.03;
+
 export interface CropResult {
   data: Buffer;
   width: number;
@@ -156,14 +168,39 @@ function homography(
 export async function cropToQuad(
   input: Buffer,
   quad: Quad,
-  options: { longestEdge?: number } = {},
+  options: { longestEdge?: number; quality?: number } = {},
 ): Promise<CropResult> {
   const longestEdge = options.longestEdge ?? 1920;
+  const quality = options.quality ?? 88;
 
   const reason = validate(quad.corners);
   if (reason) {
-    return { data: input, width: 0, height: 0, skipped: reason };
+    // คืนขนาดจริงของต้นฉบับ ไม่ใช่ศูนย์ — ผู้เรียกที่เผลอใช้ค่านี้จะได้ไม่หลงทาง
+    const meta = await sharp(input).metadata();
+    return {
+      data: input,
+      width: meta.width ?? 0,
+      height: meta.height ?? 0,
+      skipped: reason,
+    };
   }
+
+  /**
+   * ขยายกรอบเผื่อไว้ก่อนตัด — ไม่หนีบกลับเข้าเฟรม
+   *
+   * มุมที่ล้นออกนอกภาพจะไปหยิบพิกเซลขอบมาซ้ำ (ดูการหนีบในลูปข้างล่าง)
+   * ได้แถบสีขอบบาง ๆ ซึ่งยอมรับได้ ส่วนการหนีบมุมกลับเข้ามาจะบิดรูปทรง
+   * ให้ไม่เป็นสี่เหลี่ยมอีกต่อไป แล้วทั้งใบเบี้ยว
+   */
+  const cx = quad.corners.reduce((sum, [x]) => sum + x, 0) / 4;
+  const cy = quad.corners.reduce((sum, [, y]) => sum + y, 0) / 4;
+  const grown = quad.corners.map(
+    ([x, y]) =>
+      [cx + (x - cx) * (1 + MARGIN), cy + (y - cy) * (1 + MARGIN)] as [
+        number,
+        number,
+      ],
+  );
 
   /**
    * หมุนตาม EXIF ก่อนเสมอ — มุมที่โมเดลอ่านมาจากภาพที่หมุนแล้ว ต้องอยู่ระบบพิกัดเดียวกัน
@@ -188,9 +225,7 @@ export async function cropToQuad(
   const channels = source.info.channels;
   const pixels = source.data;
 
-  const src = quad.corners.map(
-    ([x, y]) => [x * sw, y * sh] as [number, number],
-  );
+  const src = grown.map(([x, y]) => [x * sw, y * sh] as [number, number]);
 
   /**
    * ขนาดผลลัพธ์: ตรึง **สัดส่วน** ไว้ที่ A4 แต่เลือก **แนว** จากความยาวขอบที่วัดได้
@@ -295,7 +330,7 @@ export async function cropToQuad(
   }
 
   const jpeg = await sharp(out, { raw: { width: dw, height: dh, channels: 3 } })
-    .jpeg({ quality: 88 })
+    .jpeg({ quality })
     .toBuffer();
 
   return { data: jpeg, width: dw, height: dh, skipped: null };
