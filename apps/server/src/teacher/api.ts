@@ -3,13 +3,14 @@ import { z } from "zod";
 
 import { config } from "../config.js";
 import { RECORD_TYPES } from "../db/record-types.js";
-import { recordForUpload, setRecordImage, suggest } from "../db/admin.js";
+import { createRecord, recordForUpload, setRecordImage, suggest } from "../db/admin.js";
 import {
   fiscalYear,
   listRecordKinds,
   setRecordDriveFile,
   staffDisplayName,
 } from "../db/records.js";
+import { findOrder, recordOfOrderForStaff } from "../db/travel-orders.js";
 import {
   getMyRecord,
   getRecordAnyOwner,
@@ -24,6 +25,7 @@ import {
 import { notifyAlert } from "../discord/notify.js";
 import { uploadRecordImage } from "../integrations/drive/folders.js";
 import { discardLocalCopy, removeRecordWithFile } from "../records/remove.js";
+import { reportTravelOrder, resolveStaffNames } from "../records/travel-report.js";
 import { guessMimeType, isImageMime, storeRecordFile } from "../storage/files.js";
 import {
   isTeacherAdmin,
@@ -98,8 +100,44 @@ const editBody = z.object({
   hours: z.union([z.coerce.number().int().min(0).max(999), z.literal("")]).nullish(),
 });
 
-/** ช่องที่เปิดให้พิมพ์แล้วขึ้นตัวเลือก — ไม่รวม staff เพราะครูเปลี่ยนเจ้าของไม่ได้ */
-const SUGGESTABLE = ["title", "organizer", "venue", "event"] as const;
+/**
+ * ช่องที่เปิดให้พิมพ์แล้วขึ้นตัวเลือก
+ *
+ * staff อยู่ในรายการนี้เพื่อช่อง "พร้อมด้วย" ของการรายงานไปราชการเท่านั้น —
+ * **ไม่ได้แปลว่าครูเปลี่ยนเจ้าของผลงานได้** เจ้าของมาจากเซสชันเสมอ ไม่เคยมาจากฟอร์ม
+ *
+ * การค้นนี้แตะแค่ทะเบียนชื่อ ไม่แตะผลงานของใคร (คนละอย่างกับ search_records
+ * ที่ห้ามข้ามคนเด็ดขาด) และครูที่ไปราชการด้วยกันก็รู้อยู่แล้วว่าไปกับใคร
+ */
+const SUGGESTABLE = ["title", "organizer", "venue", "event", "staff"] as const;
+
+/**
+ * ฟอร์มรายงานด้วยภาพกิจกรรม — ครูกรอกเองเมื่อไม่มีเกียรติบัตร
+ *
+ * ไม่มีช่องเจ้าของผลงาน โดยตั้งใจ ดูเหตุผลที่จุดสร้างรายการ
+ */
+/**
+ * ช่องที่เว้นว่างต้องเป็น null ไม่ใช่สตริงเปล่า
+ *
+ * ฐานข้อมูลแยกสองอย่างนี้ออกจากกัน การค้นหน่วยงานและการนับในรายงานเทียบกับ null
+ * สตริงเปล่าจึงกลายเป็น "มีหน่วยงานชื่อว่างเปล่า" ซึ่งไม่ตรงกับที่ครูตั้งใจ
+ */
+const blank = (value: string | undefined): string | null =>
+  value === undefined || value.trim() === "" ? null : value;
+
+const createBody = z.object({
+  kindId: z.coerce.number().int().positive(),
+  title: z.string().trim().min(1).max(500),
+  organizer: z.string().trim().max(300).optional(),
+  venue: z.string().trim().max(300).optional(),
+  startDate: dateField,
+  endDate: z.union([dateField, z.literal("")]).optional(),
+  hours: z.union([z.coerce.number().int().min(0).max(999), z.literal("")]).optional(),
+  orderNo: z.string().trim().max(50).optional(),
+  orderYear: z.union([z.coerce.number().int().min(2400).max(2700), z.literal("")]).optional(),
+  /** ชื่อครูคนอื่นที่ไปด้วยตามคำสั่ง — ใช้เฉพาะหมวดไปราชการ */
+  withNames: z.array(z.string().trim().min(1)).max(60).default([]),
+});
 
 /** หารายการหนึ่งใบ — ครูได้เฉพาะของตัวเอง ผู้ดูแลได้ทุกใบ */
 async function findRecord(sessionStaffId: number, id: string) {
@@ -389,6 +427,126 @@ export async function registerTeacherApi(app: FastifyInstance): Promise<void> {
   );
 
   /** พิมพ์แล้วขึ้นให้เลือก — ดึงจากของที่มีอยู่แล้วทั้งโรงเรียน ให้สะกดตรงกัน */
+  /**
+   * ค้นคำสั่งไปราชการจากเลขที่+ปี — ฟอร์มเรียกตอนครูกรอกเลขเสร็จ
+   *
+   * คืนรายชื่อผู้ไปตามคำสั่งมาด้วย เพื่อเติมช่อง "พร้อมด้วย" ให้อัตโนมัติ
+   * ไม่ขัดกฎกันข้อมูลข้ามครู เพราะคำสั่งไปราชการเป็นเอกสารที่เวียนให้ทุกคนอยู่แล้ว
+   * และนี่คือรายชื่อผู้ไป ไม่ใช่ผลงานของใคร
+   */
+  app.get("/api/me/travel-orders/lookup", async (request, reply) => {
+    const staffId = requireTeacher(request, reply);
+    if (staffId === undefined) return reply;
+
+    const query = z
+      .object({ no: z.string().min(1), year: z.coerce.number().int().min(2400).max(2700) })
+      .safeParse(request.query ?? {});
+    // ไม่พบ = ไม่ใช่ความผิดพลาด ฟอร์มขึ้นเตือนแล้วให้กรอกเอง
+    if (!query.success) return reply.send({ found: false, order: null });
+
+    const order = await findOrder(query.data.no, query.data.year);
+    return reply.send({ found: Boolean(order), order: order ?? null });
+  });
+
+  /**
+   * ครูรายงานผลงานเองด้วยภาพกิจกรรม — ทางเดียวที่ครูสร้างรายการใหม่ได้
+   *
+   * **เจ้าของผลงานมาจากเซสชันเสมอ ไม่เคยมาจากฟอร์ม** ต่างจากฝั่งผู้ดูแลที่พิมพ์ชื่อใครก็ได้
+   * เพราะเกียรติบัตรมีชื่อพิมพ์อยู่บนใบเป็นหลักฐานว่าเป็นของใคร แต่ภาพกิจกรรมไม่มีอะไร
+   * ยืนยันเลย ถ้าเปิดให้ระบุชื่อคนอื่นได้ ก็คือเปิดให้สร้างผลงานในนามเพื่อนโดยไม่มีร่องรอย
+   *
+   * ภาพอัปแยกทีหลังผ่าน /records/:id/image เหมือนตอนเปลี่ยนภาพ — ไม่ยัด multipart
+   * ปนกับ JSON เพราะจะได้ทางอัปภาพสองทางที่ต้องดูแลคู่กันตลอดไป
+   */
+  app.post("/api/me/records", async (request, reply) => {
+    const staffId = requireTeacher(request, reply);
+    if (staffId === undefined) return reply;
+
+    const parsed = createBody.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: parsed.error.issues[0]?.message ?? "ข้อมูลไม่ครบ",
+      });
+    }
+    const data = parsed.data;
+
+    const kind = (await listRecordKinds()).find((row) => row.id === data.kindId);
+    if (!kind) return reply.code(400).send({ error: "ไม่รู้จักประเภทที่เลือก" });
+
+    /**
+     * ปีงบที่ผ่านไปแล้วสร้างใหม่ไม่ได้ ด้วยเหตุผลเดียวกับที่แก้ไม่ได้ —
+     * รายงานปีนั้นส่งไปแล้ว ของที่เพิ่มทีหลังจะไม่ตรงกับที่ส่งไปอีกต่อไป
+     */
+    if (fiscalYear(data.startDate) !== currentFiscalYear()) {
+      return reply.code(400).send({
+        error: "วันที่อยู่นอกปีงบปัจจุบัน บันทึกได้เฉพาะปีงบนี้ครับ",
+      });
+    }
+
+    const endDate = data.endDate === "" ? null : (data.endDate ?? null);
+    const hours = data.hours === "" ? null : (data.hours ?? null);
+    const orderYear = data.orderYear === "" ? undefined : data.orderYear;
+
+    /**
+     * หมวดไปราชการเดินคนละทาง — ต้นเรื่องคือ "คำสั่ง" ไม่ใช่รายการของคนเดียว
+     * รายละเอียดเป็นของคำสั่ง และทุกคนที่มีชื่อได้รายการคนละใบพร้อมกัน
+     * ใช้แกนกลางตัวเดียวกับฝั่งผู้ดูแล (records/travel-report.ts)
+     */
+    if (kind.recordType === "other") {
+      if (!data.orderNo || !orderYear) {
+        return reply.code(400).send({
+          error: "หมวดไปราชการต้องระบุเลขที่คำสั่งและปีครับ",
+        });
+      }
+
+      const others = await resolveStaffNames(data.withNames);
+      if (!Array.isArray(others)) return reply.code(400).send(others);
+
+      // ตัวเองมาก่อนเสมอ และกันชื่อตัวเองซ้ำเมื่อครูเผลอพิมพ์ตัวเองในช่องพร้อมด้วย
+      const staffIds = [staffId, ...others.filter((id) => id !== staffId)];
+
+      const result = await reportTravelOrder({
+        orderNo: data.orderNo,
+        orderYear,
+        kindId: kind.id,
+        staffIds,
+        createdByStaffId: staffId,
+        isCertificate: false,
+        // ครูเติมข้อมูลให้คำสั่งได้ แต่ทับของที่มีอยู่แล้วไม่ได้ ดูเหตุผลในไฟล์นั้น
+        fillMissingOnly: true,
+        fields: {
+          title: data.title,
+          venue: blank(data.venue),
+          organizer: blank(data.organizer),
+          startDate: data.startDate,
+          endDate,
+          note: null,
+        },
+      });
+
+      return reply.code(201).send({
+        // ใบของครูคนนี้โดยเฉพาะ — หน้าเว็บเอาไปแนบภาพต่อทันที
+        id: (await recordOfOrderForStaff(result.orderId, staffId)) ?? null,
+        orderId: result.orderId,
+        created: result.created,
+      });
+    }
+
+    const id = await createRecord({
+      staffId,
+      kindId: kind.id,
+      title: data.title,
+      organizer: blank(data.organizer),
+      venue: blank(data.venue),
+      startDate: data.startDate,
+      endDate,
+      hours,
+      isCertificate: false,
+    });
+
+    return reply.code(201).send({ id });
+  });
+
   app.get("/api/me/suggest", async (request, reply) => {
     const staffId = requireTeacher(request, reply);
     if (staffId === undefined) return reply;

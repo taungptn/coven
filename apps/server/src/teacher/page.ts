@@ -89,6 +89,14 @@ const HTML = String.raw`<!doctype html>
   .evidence a, .evidence label { font-size: 12.5px; color: var(--brand); font-weight: 600; cursor: pointer; text-decoration: none; }
   .evidence input[type=file] { display: none; }
 
+  /* ช่อง "พร้อมด้วย" — ชื่อที่เลือกแล้วกลายเป็นป้ายถอดออกได้ ไม่ใช่ข้อความก้อนเดียว
+     เพราะครูไปราชการพร้อมกันทีละหลายคน และพิมพ์ผิดคนเดียวต้องแก้เฉพาะคนนั้น */
+  .withwrap { display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    border: 1px solid var(--line); border-radius: 10px; padding: 7px 9px; background: var(--paper); }
+  .withwrap input { border: 0; padding: 4px; flex: 1; min-width: 140px; font-size: 15px; background: none; }
+  .withchip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px;
+    background: var(--brand-tint); color: var(--ink); border-radius: 20px; padding: 5px 6px 5px 11px; }
+  .withchip button { border: 0; background: none; color: var(--soft); font-size: 15px; line-height: 1; cursor: pointer; padding: 0 4px; }
   .actions { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; margin-top: 18px; }
   .btn { border-radius: 10px; padding: 13px 10px; text-align: center; font-size: 15px; font-weight: 600; border: 1px solid var(--brand); background: var(--brand); color: #fff; cursor: pointer; }
   .btn.ghost { background: none; color: var(--soft); border-color: var(--line); }
@@ -227,7 +235,11 @@ async function showList() {
     '<div class="legend">' + state.me.types.map(function (t) {
       return '<span><i class="' + t.id + '"></i>' + esc(t.short) + "</span>";
     }).join("") + "</div>" +
-    (data.editable ? "" : '<div class="note">ปีงบที่ผ่านไปแล้ว เปิดดูได้อย่างเดียว แก้ไขและลบไม่ได้</div>');
+    (data.editable ? "" : '<div class="note">ปีงบที่ผ่านไปแล้ว เปิดดูได้อย่างเดียว แก้ไขและลบไม่ได้</div>') +
+    /* ปุ่มนี้มีเฉพาะปีงบปัจจุบัน — ปีที่ผ่านไปแล้วเพิ่มรายการใหม่ไม่ได้อยู่แล้วที่ฝั่งเซิร์ฟเวอร์ */
+    (data.editable && !(state.viewing && state.viewing !== state.me.staffId)
+      ? '<button class="btn" id="addReport" style="margin-top:16px">+ รายงานด้วยรูปกิจกรรม</button>'
+      : "");
 
   if (state.me.admin) {
     document.getElementById("who").onchange = function (e) {
@@ -237,6 +249,9 @@ async function showList() {
       showList().catch(function (err) { fatal(err.message); });
     };
   }
+
+  var addButton = document.getElementById("addReport");
+  if (addButton) addButton.onclick = function () { showReport(); };
 
   document.getElementById("year").onchange = function (e) {
     state.year = Number(e.target.value);
@@ -256,6 +271,232 @@ async function showList() {
     };
   });
   window.scrollTo(0, 0);
+}
+
+/* ── หน้ารายงานด้วยรูปกิจกรรม ─────────────────── */
+
+/**
+ * ชื่อครูที่ไปราชการด้วยกัน — อยู่นอกฟังก์ชันเพราะป้ายชื่อถูกวาดใหม่ทุกครั้งที่เพิ่มหรือถอด
+ * ล้างทุกครั้งที่เปิดหน้า ไม่งั้นรายงานใบถัดไปจะพาชื่อรอบที่แล้วติดไปด้วย
+ */
+var reportWith = [];
+
+function paintWith() {
+  var box = document.getElementById("r_withChips");
+  if (!box) return;
+  box.innerHTML = reportWith.map(function (name, i) {
+    return '<span class="withchip">' + esc(name) +
+      '<button type="button" data-rm="' + i + '">×</button></span>';
+  }).join("");
+  Array.prototype.forEach.call(box.querySelectorAll("button"), function (b) {
+    b.onclick = function () {
+      reportWith.splice(Number(b.dataset.rm), 1);
+      paintWith();
+    };
+  });
+}
+
+function addWith(name) {
+  var value = String(name || "").trim();
+  if (!value) return;
+  // ตัวเองไม่ต้องใส่ ระบบนับให้อยู่แล้ว — และชื่อซ้ำไม่ได้แปลว่าไปสองครั้ง
+  if (value === state.me.name || reportWith.indexOf(value) !== -1) return;
+  reportWith.push(value);
+  paintWith();
+}
+
+/**
+ * หมวดไปราชการเดินคนละทางกับหมวดอื่น
+ *
+ * ต้นเรื่องคือ "คำสั่ง" ไม่ใช่กิจกรรมของคนเดียว เลขที่คำสั่งจึงบังคับ มีช่องพร้อมด้วย
+ * และไม่มีจำนวนชั่วโมง — ตรงกับฟอร์มฝั่งผู้ดูแล ครูที่เคยเห็นฟอร์มนั้นจะไม่งง
+ */
+function syncReportFields() {
+  var select = document.getElementById("r_kind");
+  var picked = state.me.kinds.filter(function (k) {
+    return k.id === Number(select.value);
+  })[0];
+  var isOrder = Boolean(picked && picked.recordType === "other");
+
+  document.getElementById("r_orderBox").style.display = isOrder ? "" : "none";
+  document.getElementById("r_withBox").style.display = isOrder ? "" : "none";
+  document.getElementById("r_hoursBox").style.display = isOrder ? "none" : "";
+  document.getElementById("r_ownerWord").textContent = isOrder ? "ข้าพเจ้า" : "ผู้รายงาน";
+  if (isOrder) document.getElementById("r_hours").value = "";
+}
+
+/**
+ * กรอกเลขที่คำสั่งแล้วเติมรายละเอียดให้เอง
+ *
+ * นี่คือเหตุผลทั้งหมดที่ช่องพร้อมด้วยคุ้มค่า — ครูไปราชการพร้อมกันห้าคน
+ * กรอกเลขคำสั่งครั้งเดียวได้ทั้งเรื่อง สถานที่ วันที่ และรายชื่อคนที่ไปด้วย
+ * ถ้าไม่มีตัวนี้ ช่องพร้อมด้วยก็เป็นแค่งานพิมพ์มือที่แย่กว่าเดิม
+ */
+async function lookupOrder() {
+  var info = document.getElementById("r_orderInfo");
+  var no = document.getElementById("r_orderNo").value.trim();
+  var year = document.getElementById("r_orderYear").value.trim();
+  if (!no || !year || !info) return;
+
+  var res;
+  try {
+    res = await api("/travel-orders/lookup?no=" + encodeURIComponent(no) + "&year=" + encodeURIComponent(year));
+  } catch (err) { return; }
+
+  if (!res.found) {
+    info.textContent = "ยังไม่มีคำสั่งเลขนี้ในระบบ — กรอกเรื่อง สถานที่ และวันที่เอง แล้วกลุ่มบริหารงานบุคคลจะตรวจให้";
+    return;
+  }
+
+  var o = res.order;
+  info.textContent = "พบคำสั่ง: " + (o.title || "(ยังไม่ได้ใส่เรื่อง)") +
+    (o.recordCount ? " · มีรายงานแล้ว " + o.recordCount + " รายการ" : "");
+
+  // เติมเฉพาะช่องที่ยังว่าง ไม่ทับสิ่งที่ครูพิมพ์ไว้เอง
+  var fill = function (id, value) {
+    var el = document.getElementById(id);
+    if (el && !el.value && value) el.value = value;
+  };
+  fill("r_title", o.title);
+  fill("r_venue", o.venue);
+  fill("r_org", o.organizer);
+  fill("r_start", thaiInput(o.startDate));
+  fill("r_end", thaiInput(o.endDate));
+
+  (o.staff || []).forEach(function (person) { addWith(person.name); });
+}
+
+function showReport() {
+  reportWith = [];
+
+  var kinds = state.me.kinds.map(function (k) {
+    return '<option value="' + k.id + '">' + typeShort(k.recordType) + " · " + esc(k.name) + "</option>";
+  }).join("");
+
+  app.innerHTML =
+    '<button class="back" id="r_back">‹ กลับไปที่รายการ</button>' +
+    '<div class="note" style="margin:0 0 14px">รายงานผลงานที่ไม่มีเกียรติบัตร — แนบภาพกิจกรรมแล้วกรอกรายละเอียดเองครับ</div>' +
+    /* เจ้าของผลงานคือคนที่ล็อกอินอยู่เสมอ ช่องนี้จึงเป็นแค่การยืนยันให้เห็น ไม่ใช่ช่องกรอก
+       ภาพกิจกรรมไม่มีชื่อใครพิมพ์อยู่บนนั้น ถ้าเปิดให้ระบุชื่อคนอื่นได้
+       ก็คือเปิดให้สร้างผลงานในนามเพื่อนโดยไม่มีอะไรยืนยัน (ฝั่งเซิร์ฟเวอร์ก็ไม่รับค่านี้) */
+    '<div class="field"><label><span id="r_ownerWord">ผู้รายงาน</span></label>' +
+    '<input id="r_owner" value="' + esc(state.me.name) + '" disabled></div>' +
+    '<div class="field"><label><span class="req">*</span> ประเภท</label>' +
+    '<select id="r_kind">' + kinds + "</select></div>" +
+    '<div class="field" id="r_orderBox" style="display:none">' +
+    '<label><span class="req">*</span> คำสั่งไปราชการ</label>' +
+    '<div class="pair"><input id="r_orderNo" placeholder="เลขที่ เช่น 112" inputmode="numeric">' +
+    '<input id="r_orderYear" placeholder="ปี พ.ศ. เช่น 2569" inputmode="numeric"></div>' +
+    '<p class="hint" id="r_orderInfo" style="margin:4px 0 0"></p></div>' +
+    '<div class="field" id="r_withBox" style="display:none"><label>พร้อมด้วย</label>' +
+    '<div class="withwrap"><span id="r_withChips"></span>' +
+    '<input id="r_with" placeholder="พิมพ์ชื่อครูแล้วเลือก"></div>' +
+    '<p class="hint" style="margin:6px 0 0">ทุกคนที่เลือกจะได้รายการของตัวเองอัตโนมัติ ไม่ต้องรายงานซ้ำ</p></div>' +
+    '<div class="field"><label><span class="req">*</span> เรื่อง</label><input id="r_title"></div>' +
+    '<div class="field"><label>หน่วยงานที่จัด</label><input id="r_org"></div>' +
+    '<div class="pair"><div class="field"><label><span class="req">*</span> วันที่เริ่ม</label>' +
+    '<input id="r_start" placeholder="วว/ดด/ปปปป"></div>' +
+    '<div class="field"><label>ถึงวันที่</label><input id="r_end" placeholder="เว้นว่างได้"></div></div>' +
+    '<p class="hint">พิมพ์ได้ทั้ง พ.ศ. และ ค.ศ. เช่น 24/07/2569 หรือ 2026-07-24</p>' +
+    '<div class="pair"><div class="field"><label>สถานที่</label><input id="r_venue"></div>' +
+    '<div class="field" id="r_hoursBox"><label>จำนวนชั่วโมง</label>' +
+    '<input id="r_hours" inputmode="numeric"></div></div>' +
+    imageField("ภาพหลักฐาน (จำเป็น)", "r_image", null, null, true) +
+    imageField("ภาพเพิ่มเติม (ไม่บังคับ)", "r_image2", null, null, true) +
+    '<div id="msg"></div>' +
+    '<div class="actions"><button class="btn ghost" id="r_cancel">ยกเลิก</button>' +
+    '<button class="btn" id="r_save">บันทึก</button></div>';
+
+  document.getElementById("r_back").onclick = function () { showList(); };
+  document.getElementById("r_cancel").onclick = function () { showList(); };
+  document.getElementById("r_kind").onchange = syncReportFields;
+  document.getElementById("r_orderNo").onblur = lookupOrder;
+  document.getElementById("r_orderYear").onblur = lookupOrder;
+
+  attachSuggest(document.getElementById("r_title"), "title");
+  attachSuggest(document.getElementById("r_org"), "organizer");
+  attachSuggest(document.getElementById("r_venue"), "venue");
+  attachSuggest(document.getElementById("r_with"), "staff", addWith);
+
+  // เคาะ Enter ก็ขึ้นชื่อถัดไปได้ ไม่ต้องรอเลือกจากรายการ
+  document.getElementById("r_with").onkeydown = function (e) {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    addWith(e.target.value);
+    e.target.value = "";
+  };
+
+  // ชื่อไฟล์ที่เลือกแล้ว — ไม่งั้นครูไม่รู้ว่ากดแนบติดหรือยัง
+  ["r_image", "r_image2"].forEach(function (id) {
+    document.getElementById(id).onchange = function (e) {
+      var name = e.target.files[0] ? e.target.files[0].name : "ยังไม่มีภาพ";
+      e.target.parentNode.querySelector(".fname").textContent = name;
+    };
+  });
+
+  syncReportFields();
+  document.getElementById("r_save").onclick = function () { saveReport(); };
+  window.scrollTo(0, 0);
+}
+
+async function saveReport() {
+  var button = document.getElementById("r_save");
+  var value = function (id) { return document.getElementById(id).value.trim(); };
+  var file = document.getElementById("r_image").files[0];
+  var extra = document.getElementById("r_image2").files[0];
+
+  if (!value("r_title")) { say("ยังไม่ได้กรอกเรื่องครับ", true); return; }
+  if (!value("r_start")) { say("ยังไม่ได้กรอกวันที่เริ่มครับ", true); return; }
+  /* ภาพเป็นหลักฐานชิ้นเดียวของรายงานแบบนี้ ต่างจากเกียรติบัตรที่ตัวใบเป็นหลักฐานในตัว */
+  if (!file) { say("ต้องแนบภาพหลักฐานด้วยครับ", true); return; }
+
+  button.disabled = true;
+  button.textContent = "กำลังบันทึก…";
+
+  try {
+    var created = await api("/records", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        kindId: Number(value("r_kind")),
+        title: value("r_title"),
+        organizer: value("r_org"),
+        venue: value("r_venue"),
+        startDate: value("r_start"),
+        endDate: value("r_end"),
+        hours: value("r_hours"),
+        orderNo: value("r_orderNo"),
+        orderYear: value("r_orderYear"),
+        withNames: reportWith
+      })
+    });
+
+    if (!created.id) throw new Error("บันทึกรายการแล้วแต่หาใบของท่านไม่เจอ แจ้งกลุ่มบริหารงานบุคคลด้วยครับ");
+
+    /* ภาพอัปทีหลัง — รายการถูกบันทึกไปแล้ว ภาพล้มจึงไม่ทำให้ที่กรอกมาหายไปด้วย
+       บอกให้ไปแนบที่หน้าแก้ไขแทน ซึ่งเป็นทางที่มีอยู่แล้ว */
+    var send = async function (f, slot) {
+      var form = new FormData();
+      form.append("file", f);
+      await api("/records/" + created.id + "/image?slot=" + slot, { method: "POST", body: form });
+    };
+
+    try {
+      await send(file, "main");
+      if (extra) await send(extra, "extra");
+    } catch (err) {
+      say("บันทึกรายการแล้ว แต่แนบภาพไม่สำเร็จ (" + err.message + ") เปิดรายการนั้นแล้วแนบใหม่ได้ครับ", true);
+      button.disabled = false;
+      button.textContent = "บันทึก";
+      return;
+    }
+
+    await showList();
+  } catch (err) {
+    say(err.message, true);
+    button.disabled = false;
+    button.textContent = "บันทึก";
+  }
 }
 
 /* ── หน้าแก้ไข ────────────────────────────────── */
@@ -402,7 +643,7 @@ function imageField(label, inputId, filename, viewUrl, editable) {
   return '<div class="field"><label>' + label + '</label><div class="evidence">' +
     '<div class="col"><span class="fname">' + esc(filename || "ยังไม่มีภาพ") + "</span>" +
     "<span>" + (viewUrl ? '<a href="' + esc(viewUrl) + '" target="_blank" rel="noopener">ดูภาพ</a> · ' : "") +
-    (editable ? '<label for="' + inputId + '">เปลี่ยนภาพ</label>' : "") + "</span></div>" +
+    (editable ? '<label for="' + inputId + '">' + (filename ? "เปลี่ยนภาพ" : "เลือกภาพ") + "</label>" : "") + "</span></div>" +
     '<input type="file" id="' + inputId + '" accept="image/*"></div></div>';
 }
 
@@ -417,7 +658,7 @@ async function uploadImage(id, file, slot) {
 }
 
 /* พิมพ์ตัวอักษรแรกก็ขึ้นให้เลือกแล้ว — ดึงจากของที่มีอยู่แล้วทั้งโรงเรียน */
-function attachSuggest(input, field) {
+function attachSuggest(input, field, onPick) {
   var timer, box;
   function close() { if (box) { box.remove(); box = null; } }
 
@@ -435,7 +676,13 @@ function attachSuggest(input, field) {
       box.className = "suggest";
       box.innerHTML = list.map(function (v) { return "<div>" + esc(v) + "</div>"; }).join("");
       Array.prototype.forEach.call(box.children, function (item) {
-        item.onmousedown = function () { input.value = item.textContent; close(); };
+        item.onmousedown = function () {
+          /* ช่องที่สะสมหลายชื่อ (พร้อมด้วย) ไม่ได้เอาค่าไปใส่ในช่อง แต่เอาไปทำป้าย
+             แล้วล้างช่องให้พิมพ์คนถัดไปต่อได้ทันที */
+          if (onPick) { onPick(item.textContent); input.value = ""; }
+          else { input.value = item.textContent; }
+          close();
+        };
       });
       input.parentNode.appendChild(box);
     }, 250);
@@ -467,6 +714,20 @@ async function boot() {
 
     state.me = await api("");
     state.year = state.me.currentYear;
+
+    /**
+     * ปุ่ม "รายงานโดยใช้รูปกิจกรรม" บนเมนูลัดเปิดหน้านี้พร้อม ?view=report
+     *
+     * ใช้หน้าเดิมแล้วแยกด้วยพารามิเตอร์ ไม่ทำ path ใหม่ — ที่อยู่ของหน้า LIFF
+     * ต้องตรงกับที่ตั้งไว้ใน console ของ LINE ซึ่งโค้ดเปลี่ยนให้เองไม่ได้
+     * (ดูคำเตือนใน teacher/routes.ts) เพิ่ม path เมื่อไหร่ก็ต้องไปตั้งฝั่งนั้นด้วยทุกครั้ง
+     */
+    if (new URLSearchParams(location.search).get("view") === "report") {
+      await showList();
+      showReport();
+      return;
+    }
+
     await showList();
   } catch (err) {
     fatal(err.message);

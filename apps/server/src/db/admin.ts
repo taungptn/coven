@@ -346,6 +346,11 @@ export interface CreateRecordArgs {
   startDate: string;
   endDate: string | null;
   hours: number | null;
+  /**
+   * ภาพกิจกรรมแทนเกียรติบัตร — ค่าตั้งต้นเป็นเกียรติบัตรเพราะเป็นทางที่เดินบ่อยที่สุด
+   * ใช้ติดป้ายในรายการของครูเท่านั้น ทั้งสองอย่างนับเป็นหลักฐานเท่ากัน
+   */
+  isCertificate?: boolean;
 }
 
 /**
@@ -361,7 +366,7 @@ export async function createRecord(args: CreateRecordArgs): Promise<string> {
     .values({
       ...args,
       fiscalYear: fiscalYear(args.startDate),
-      isCertificate: true,
+      isCertificate: args.isCertificate ?? true,
     })
     .returning({ id: teacherRecords.id });
   if (!row) throw new Error("เพิ่มรายการไม่สำเร็จ");

@@ -3,11 +3,8 @@ import { z } from "zod";
 
 import { recordForUpload, setRecordImage } from "../db/admin.js";
 import { setRecordDriveFile } from "../db/records.js";
-import { matchStaffByThaiName } from "../db/staff.js";
 import {
-  createGroupRecords,
   deleteOrder,
-  ensureOrder,
   findOrder,
   getOrder,
   listOrders,
@@ -16,6 +13,7 @@ import {
   setOrderStaff,
   updateOrder,
 } from "../db/travel-orders.js";
+import { reportTravelOrder, resolveStaffNames } from "../records/travel-report.js";
 import { notifyAlert } from "../discord/notify.js";
 import { uploadRecordImage } from "../integrations/drive/folders.js";
 import { discardLocalCopy } from "../records/remove.js";
@@ -121,59 +119,26 @@ export async function registerTravelOrderApi(app: FastifyInstance): Promise<void
       return reply.code(400).send({ error: "ต้องระบุวันที่เริ่มของคำสั่ง" });
     }
 
-    /** แปลงชื่อที่พิมพ์มาเป็นรหัสครู — ห้ามเดาเมื่อตรงหลายคน เหมือนตอนเพิ่มรายการปกติ */
-    const toStaffId = async (typed: string): Promise<number | { error: string }> => {
-      const found = await matchStaffByThaiName(typed);
-      if (found.length === 0) return { error: `ไม่พบชื่อ "${typed}" ในทะเบียนครู` };
-      if (found.length > 1) {
-        return {
-          error:
-            `ชื่อ "${typed}" ตรงกับหลายคน: ` +
-            found.slice(0, 5).map((r) => `${r.firstName} ${r.lastName}`).join(" · ") +
-            " — พิมพ์ให้ครบกว่านี้",
-        };
-      }
-      return found[0]!.id;
-    };
+    const ids = await resolveStaffNames([data.ownerName, ...data.withNames]);
+    if (!Array.isArray(ids)) return reply.code(400).send(ids);
 
-    const ids: number[] = [];
-    for (const typed of [data.ownerName, ...data.withNames]) {
-      const result = await toStaffId(typed);
-      if (typeof result !== "number") return reply.code(400).send(result);
-      ids.push(result);
-    }
-
-    const fields = {
-      title: blank(data.title),
-      venue: blank(data.venue),
-      organizer: blank(data.organizer),
-      startDate: blank(data.startDate),
-      endDate: blank(data.endDate),
-      note: blank(data.note),
-    };
-
-    const order = await ensureOrder({
+    // ลำดับและกฎทั้งหมดอยู่ที่ records/travel-report.ts — ฝั่งครูใช้ตัวเดียวกันนี้
+    const result = await reportTravelOrder({
       orderNo: data.orderNo,
       orderYear: data.orderYear,
-      fields: { ...fields, isDraft: true },
-    });
-
-    /**
-     * คำสั่งที่มีอยู่แล้วก็อัปเดตรายละเอียดตามที่กรอกมาด้วย
-     * เพราะผู้ดูแลอาจกำลังเติมข้อมูลให้คำสั่งที่ครูสร้างค้างไว้
-     */
-    await updateOrder(order.id, fields);
-    await setOrderStaff(order.id, [...new Set([...order.staff.map((p) => p.id), ...ids])]);
-
-    const created = await createGroupRecords({
-      orderId: order.id,
       kindId: data.kindId,
       staffIds: ids,
-      submittedByStaffId: ids[0]!,
+      fields: {
+        title: blank(data.title),
+        venue: blank(data.venue),
+        organizer: blank(data.organizer),
+        startDate: blank(data.startDate),
+        endDate: blank(data.endDate),
+        note: blank(data.note),
+      },
     });
 
-    const after = await getOrder(order.id);
-    return reply.code(201).send({ orderId: order.id, created, order: after });
+    return reply.code(201).send(result);
   });
 
   app.patch<{ Params: { id: string } }>(

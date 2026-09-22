@@ -224,6 +224,8 @@ export interface GroupRecordArgs {
   /** ทุกคนที่ต้องมีรายการ — รวมคนที่กรอกเองด้วยถ้าเขาไปด้วย */
   staffIds: number[];
   submittedByStaffId: number;
+  /** ครูรายงานเองด้วยภาพกิจกรรม — ผู้ดูแลบันทึกจากคำสั่งไม่ต้องส่งมา */
+  isCertificate?: boolean;
 }
 
 /**
@@ -260,7 +262,7 @@ export async function createGroupRecords(args: GroupRecordArgs): Promise<number>
       endDate: order.endDate,
       fiscalYear: fiscalYear(order.startDate as string),
       travelOrderId: args.orderId,
-      isCertificate: true,
+      isCertificate: args.isCertificate ?? true,
     })),
   );
 
@@ -320,6 +322,29 @@ export async function recordsOfOrder(orderId: number): Promise<string[]> {
     .from(teacherRecords)
     .where(eq(teacherRecords.travelOrderId, orderId));
   return rows.map((row) => row.id);
+}
+
+/**
+ * รายการของครูคนหนึ่งในคำสั่งนี้
+ *
+ * ครูรายงานไปราชการแล้วต้องแนบภาพต่อทันที ซึ่งต้องรู้ว่า "ใบของตัวเอง" คือใบไหน
+ * ในบรรดาใบที่เพิ่งสร้างให้ทุกคนพร้อมกัน — จะแนบภาพไปติดใบของเพื่อนไม่ได้
+ */
+export async function recordOfOrderForStaff(
+  orderId: number,
+  staffId: number,
+): Promise<string | undefined> {
+  const [row] = await db
+    .select({ id: teacherRecords.id })
+    .from(teacherRecords)
+    .where(
+      and(
+        eq(teacherRecords.travelOrderId, orderId),
+        eq(teacherRecords.staffId, staffId),
+      ),
+    )
+    .limit(1);
+  return row?.id;
 }
 
 export async function deleteOrder(id: number): Promise<boolean> {

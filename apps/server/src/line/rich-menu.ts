@@ -147,21 +147,33 @@ export const MENU_TILES: readonly MenuTile[] = [
 ];
 
 /**
- * ปุ่ม "ตรวจสอบแก้ไขรายงาน" ชี้ไปหน้า LIFF เมื่อตั้ง LIFF_ID แล้ว
+ * ปุ่มที่มีหน้าเว็บรองรับแล้ว ชี้ไปหน้า LIFF เมื่อตั้ง LIFF_ID แล้ว
  *
  * ยังไม่ได้ตั้ง = คงเป็น postback ที่ตอบด้วยข้อความไปก่อน ไม่ใช่ปุ่มตายที่กดแล้วเงียบ
  * ภาพเมนูไม่ต้องเปลี่ยนตาม เพราะปุ่มเดิมเขียนว่าอะไรก็ยังทำสิ่งนั้น
+ *
+ * ทั้งสองปุ่มไปหน้าเดียวกัน ต่างกันที่พารามิเตอร์ — ที่อยู่ของหน้า LIFF ตั้งไว้ใน
+ * console ของ LINE ซึ่งโค้ดเปลี่ยนให้เองไม่ได้ การเพิ่ม path ใหม่จึงต้องไปตั้งฝั่งนั้น
+ * ด้วยมือทุกครั้ง ลืมเมื่อไหร่ครูทั้งโรงเรียนกดแล้วเจอ 404
  */
+const LIFF_TILES: Partial<Record<MenuActionId, string>> = {
+  review_records: "",
+  activity_report: "?view=report",
+};
+
 function actionFor(tile: MenuTile): LineRichMenuAction {
   if (tile.action.type !== "postback") return tile.action;
-  if (tile.action.data !== `${POSTBACK_PREFIX}review_records`) return tile.action;
+
+  const id = parseMenuPostback(tile.action.data);
+  const suffix = id ? LIFF_TILES[id] : undefined;
+  if (suffix === undefined) return tile.action;
 
   const { liffId } = config.teacher;
   if (!liffId) return tile.action;
   return {
     type: "uri",
     label: tile.action.label,
-    uri: `https://liff.line.me/${liffId}`,
+    uri: `https://liff.line.me/${liffId}${suffix}`,
   };
 }
 
