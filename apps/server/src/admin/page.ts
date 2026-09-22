@@ -1650,7 +1650,7 @@ function syncKindFields(form) {
     /**
      * ลำดับช่องต่างกันตามหมวด
      *   อื่นๆ  — ประเภท › เลขที่คำสั่ง › ข้าพเจ้า › พร้อมด้วย  (คำสั่งคือต้นเรื่อง)
-     *   อื่น   — ชื่อตามเกียรติบัตร › ประเภท › เลขที่คำสั่ง(ไม่บังคับ)
+     *   อื่น   — ชื่อผู้รายงาน › ประเภท › เลขที่คำสั่ง(ไม่บังคับ)
      */
     const parent = ownerField.parentNode;
     if (isOrder) {
@@ -1668,7 +1668,7 @@ function syncKindFields(form) {
   }
 
   const ownerWord = form.querySelector("#ownerWord");
-  if (ownerWord) ownerWord.textContent = isOrder ? "ข้าพเจ้า" : "ชื่อตามเกียรติบัตร";
+  if (ownerWord) ownerWord.textContent = isOrder ? "ข้าพเจ้า" : "ชื่อผู้รายงาน";
 
   const withBox = form.querySelector("#withBox");
   if (withBox) {
@@ -1746,7 +1746,7 @@ function editRecord(row, onSaved) {
       + '<span>/</span>'
       + '<input name="t_order_year" id="fOrderYear" maxlength="4" placeholder="2569" inputmode="numeric"></div>'
       + '<p class="muted" id="orderInfo" style="margin:8px 0 0"></p></div>'
-    + '<div class="field" id="ownerField"><label><span class="req">*</span> <span id="ownerWord">ชื่อตามเกียรติบัตร</span> <span class="reqnote">(จำเป็น)</span></label>'
+    + '<div class="field" id="ownerField"><label><span class="req">*</span> <span id="ownerWord">ชื่อผู้รายงาน</span> <span class="reqnote">(จำเป็น)</span></label>'
     + '<input name="t_owner" id="fOwner" required value="' + esc(owner) + '"></div>'
     /* พร้อมด้วย — ต่อจากช่องข้าพเจ้า โผล่เฉพาะหมวด "อื่นๆ" */
     + '<div class="field" id="withBox" style="display:none"><label>พร้อมด้วย</label>'
@@ -2428,7 +2428,7 @@ async function showAgents() {
     + (free.length > 0
         ? '<select id="newRoomId" style="min-width:220px">'
           + free.map((c) =>
-              '<option value="' + esc(c.id) + '">#' + esc(c.name)
+              '<option value="' + esc(c.id) + '" data-name="' + esc(c.name) + '">#' + esc(c.name)
               + (c.category ? " · " + esc(c.category) : "") + "</option>").join("")
           + "</select>"
         : '<input id="newRoomId" placeholder="id ของห้อง Discord" style="width:230px">')
@@ -2467,15 +2467,24 @@ async function showAgents() {
     };
 
   $("#addRoom").onclick = async () => {
-    const channelId = $("#newRoomId").value.trim();
+    const room = $("#newRoomId");
+    const channelId = room.value.trim();
     if (!channelId) return;
     const done = busy($("#addRoom"));
+    /*
+     * เก็บชื่อห้องที่เห็นตอนนี้ไว้เป็นป้ายสำรอง
+     *
+     * ตารางแสดงชื่อห้องจากรายการที่บอทเห็นจริงก่อนเสมอ แล้วค่อยถอยมาใช้ป้ายนี้
+     * — วันที่ห้องถูกลบไปแล้ว ป้ายคือสิ่งเดียวที่บอกได้ว่าแถวนั้นเคยเป็นห้องอะไร
+     * (ช่องกรอกป้ายเองถูกตัดทิ้งไปตอนเปลี่ยนมาเลือกห้องจากรายการ)
+     */
+    const picked = room.tagName === "SELECT" ? room.selectedOptions[0] : null;
     try {
       await api("/routes/" + encodeURIComponent(channelId), {
         method: "PATCH",
         body: JSON.stringify({
           agentId: $("#newRoomAgent").value,
-          label: $("#newRoomLabel").value.trim() || null,
+          label: picked ? picked.dataset.name : null,
         }),
       });
       showAgents();
