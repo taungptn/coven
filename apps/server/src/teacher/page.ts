@@ -246,7 +246,14 @@ async function showList() {
     b.onclick = function () { state.filter = b.dataset.filter; showList(); };
   });
   Array.prototype.forEach.call(document.querySelectorAll(".row"), function (b) {
-    b.onclick = function () { showEdit(b.dataset.id); };
+    /**
+     * ต้องมี catch — showEdit เป็น async ถ้าโยนกลางทางแล้วปล่อยลอย
+     * หน้าจะค้างอยู่ครึ่ง ๆ โดยไม่มีอะไรบอกครูหรือบอกเราเลยสักอย่าง
+     * (เคยเกิดมาแล้ว ปุ่มบันทึกกับปุ่มลบตายเงียบอยู่นาน)
+     */
+    b.onclick = function () {
+      showEdit(b.dataset.id).catch(function (err) { fatal(err.message); });
+    };
   });
   window.scrollTo(0, 0);
 }
@@ -283,12 +290,9 @@ async function showEdit(id) {
     '<p class="hint">พิมพ์ได้ทั้ง พ.ศ. และ ค.ศ. เช่น 24/07/2569 หรือ 2026-07-24</p>' +
     '<div class="pair"><div class="field"><label>สถานที่</label><input id="f_venue" value="' + esc(r.venue || "") + '"' + ro + "></div>" +
     '<div class="field"><label>จำนวนชั่วโมง</label><input id="f_hours" inputmode="numeric" value="' + esc(r.hours == null ? "" : r.hours) + '"' + ro + "></div></div>" +
-    '<div class="field"><label>ภาพหลักฐาน</label><div class="evidence">' +
-    '<div class="col"><span class="fname">' + esc(r.imageFilename || "ยังไม่มีภาพ") + "</span>" +
-    "<span>" + (r.driveViewUrl ? '<a href="' + esc(r.driveViewUrl) + '" target="_blank" rel="noopener">ดูภาพ</a> · ' : "") +
-    (data.editable ? '<label for="f_image">เปลี่ยนภาพ</label>' : "") + "</span></div>" +
-    '<input type="file" id="f_image" accept="image/*"></div>' +
-    (data.editable ? '<p class="hint" style="margin-top:6px">เปลี่ยนแล้วภาพเดิมถูกทับ ทั้งในเครื่องและบน Drive</p>' : "") + "</div>" +
+    imageField("ภาพหลักฐาน", "f_image", r.imageFilename, r.driveViewUrl, data.editable) +
+    imageField("ภาพเพิ่มเติม (ไม่บังคับ)", "f_image2", r.extraImageFilename, r.extraDriveViewUrl, data.editable) +
+    (data.editable ? '<p class="hint" style="margin-top:-6px">เปลี่ยนแล้วภาพเดิมถูกทับ ทั้งในเครื่องและบน Drive</p>' : "") +
     '<div id="msg"></div>' +
     (canEdit ?
       '<div class="actions"><button class="btn ghost" id="cancel">ยกเลิก</button>' +
@@ -299,7 +303,14 @@ async function showEdit(id) {
 
   document.getElementById("back").onclick = function () { showList(); };
 
-  // ภาพเปลี่ยนได้เสมอที่ปีงบปัจจุบัน แม้รายการจะมาจากคำสั่งไปราชการ
+  /**
+   * ภาพเปลี่ยนได้เสมอที่ปีงบปัจจุบัน แม้รายการจะมาจากคำสั่งไปราชการ
+   *
+   * เคยพังทั้งหน้าตรงนี้: มาร์กอัปมีแต่ช่อง f_image ไม่มี f_image2 บรรทัดล่างจึง
+   * โยน TypeError แล้วบรรทัดที่เหลือของ showEdit ไม่ได้ทำงานเลย — ปุ่มบันทึก
+   * ปุ่มลบ และตัวช่วยพิมพ์ทั้งสามช่องไม่ถูกผูก กดแล้วเงียบ ไม่มี error ให้เห็น
+   * เพราะ showEdit เป็น async ที่ถูกเรียกลอย ๆ
+   */
   if (data.editable) {
     document.getElementById("f_image").onchange = function (e) {
       if (e.target.files[0]) uploadImage(r.id, e.target.files[0], "main");
@@ -380,10 +391,15 @@ async function save(id) {
   }
 }
 
-/** ช่องภาพหนึ่งช่อง — ใช้ทั้งภาพหลักและภาพเพิ่มเติม ต่างกันแค่ id กับป้าย */
+/**
+ * ช่องภาพหนึ่งช่อง — ใช้ทั้งภาพหลักและภาพเพิ่มเติม ต่างกันแค่ id กับป้าย
+ *
+ * ต้องเรียกให้ครบทั้งสองช่องเสมอ เพราะ showEdit ผูก onchange ของทั้ง f_image
+ * และ f_image2 — ขาดช่องไหนไปคือ getElementById คืน null แล้วโยนกลางคัน
+ * เคยเกิดมาแล้ว (ดูคอมเมนต์ที่จุดผูก handler)
+ */
 function imageField(label, inputId, filename, viewUrl, editable) {
   return '<div class="field"><label>' + label + '</label><div class="evidence">' +
-    '<div class="thumb"></div>' +
     '<div class="col"><span class="fname">' + esc(filename || "ยังไม่มีภาพ") + "</span>" +
     "<span>" + (viewUrl ? '<a href="' + esc(viewUrl) + '" target="_blank" rel="noopener">ดูภาพ</a> · ' : "") +
     (editable ? '<label for="' + inputId + '">เปลี่ยนภาพ</label>' : "") + "</span></div>" +
