@@ -309,6 +309,7 @@ export async function registerAdminApi(app: FastifyInstance): Promise<void> {
   const recordFilter = z.object({
     search: z.string().optional(),
     staffId: z.coerce.number().int().optional(),
+    eventId: z.coerce.number().int().optional(),
     recordType: z.enum(RECORD_TYPE_IDS).optional(),
     period: z.enum(["h1", "h2", "fiscal", "calendar"]).optional(),
     year: z.coerce.number().int().min(2400).max(2700).optional(),

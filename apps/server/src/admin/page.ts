@@ -147,6 +147,14 @@ export const ADMIN_HTML = String.raw`<!doctype html>
     padding: 8px 0; border-bottom: 1px dashed var(--line); cursor: pointer; }
   .agtool:last-of-type { border-bottom: 0; }
   .agtool input { width: 16px; height: 16px; margin-top: 3px; }
+  /* ชื่องานกับชื่อหน่วยงานยาวมาก — "งานศิลปหัตถกรรมนักเรียน ครั้งที่ ๗๒ ระดับชาติ"
+     ช่องแคบทำให้เห็นทีละไม่กี่คำ ซึ่งใช้ตัดสินไม่ได้เลยว่าสองรายการนี้ซ้ำกันไหม
+     อันเป็นงานหลักของหน้านี้ */
+  .taxtable td:first-child { width: 68%; }
+  .taxtable .taxname { width: 100%; min-width: 260px; }
+  .taxsub { background: var(--bg); font-size: 13px; }
+  .taxsub ul { margin: 0; padding: 0 0 0 18px; }
+  .taxsub li { padding: 2px 0; }
   .agcost { background: #faf7f0; border-radius: 8px; padding: 10px 12px; font-size: 13px;
     color: var(--muted); margin-top: 12px; }
   .agver, .agnote { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0;
@@ -2231,6 +2239,8 @@ const TAX_TABS = [
 ];
 
 let taxTab = "kinds";
+/** รหัสงานที่กางดูรายการอยู่ — ทีละงานเดียว */
+let taxOpen = null;
 
 async function showTaxonomy() {
   const data = await api("/taxonomy");
@@ -2260,7 +2270,7 @@ async function showTaxonomy() {
     + '<div class="bar" style="margin-bottom:14px">' + adder + '<span class="muted" id="taxMsg"></span></div>'
     + (rows.length === 0
         ? '<p class="muted">ยังไม่มีรายการในบัญชีนี้</p>'
-        : '<div class="wrap"><table><thead><tr><th>ชื่อ</th><th>ใช้อยู่</th><th></th></tr></thead><tbody>' + rows.map((r) =>
+        : '<div class="wrap"><table class="taxtable"><thead><tr><th>ชื่อ</th><th>ใช้อยู่</th><th></th></tr></thead><tbody>' + rows.map((r) =>
             "<tr><td>"
             + '<input class="taxname" data-id="' + r.id + '" value="' + esc(r.name) + '">'
             + (taxTab === "kinds" && r.recordType
@@ -2269,12 +2279,29 @@ async function showTaxonomy() {
                 ? ' <span class="muted">#' + (r.tags || []).map(esc).join(" #") + "</span>" : "")
             + "</td>"
             + "<td>" + taxUse(r) + "</td>"
-            + '<td><button class="btn ghost sm" data-save="' + r.id + '">บันทึก</button> '
-            + '<button class="btn ghost sm" data-del="' + r.id + '">ลบ</button></td></tr>').join("")
+            + "<td>"
+            /* กางดูได้เฉพาะชื่องาน เพราะรายการผูกกับงานด้วยรหัสตรง ๆ
+               ส่วนหน่วยงานผูกแบบหลายต่อหลาย ต้องมีตัวกรองคนละตัว ยังไม่ได้ทำ */
+            + (taxTab === "events" && r.useCount
+                ? '<button class="btn ghost sm" data-open="' + r.id + '">'
+                  + (taxOpen === r.id ? "ซ่อน" : "ดูรายการ") + "</button> " : "")
+            + '<button class="btn ghost sm" data-save="' + r.id + '">บันทึก</button> '
+            + '<button class="btn ghost sm" data-del="' + r.id + '">ลบ</button></td></tr>'
+            + (taxOpen === r.id
+                ? '<tr class="taxsub"><td colspan="3" id="taxSub">กำลังโหลด…</td></tr>' : "")).join("")
           + "</tbody></table></div>");
 
   for (const b of document.querySelectorAll("[data-tab]"))
-    b.onclick = () => { taxTab = b.dataset.tab; showTaxonomy(); };
+    b.onclick = () => { taxTab = b.dataset.tab; taxOpen = null; showTaxonomy(); };
+
+  for (const b of document.querySelectorAll("[data-open]"))
+    b.onclick = () => {
+      taxOpen = taxOpen === Number(b.dataset.open) ? null : Number(b.dataset.open);
+      showTaxonomy();
+    };
+
+  // โหลดรายการใต้งานที่กางอยู่ หลังวาดตารางเสร็จแล้ว ไม่ให้ตารางรอ
+  if (taxOpen !== null && taxTab === "events") void paintTaxSub(taxOpen);
 
   const add = $("#taxAdd");
   if (add) add.onclick = async () => {
@@ -2320,6 +2347,26 @@ async function showTaxonomy() {
         showTaxonomy();
       } catch (err) { $("#taxMsg").textContent = err.message; }
     };
+}
+
+/**
+ * รายการที่อยู่ใต้งานหนึ่ง — ใช้ตรวจก่อนผสานว่าสองชื่อนี้คือของเดียวกันไหม
+ *
+ * กรองด้วยรหัสงาน ไม่ใช่ชื่อ เพราะงานที่กำลังสงสัยว่าซ้ำกันมักชื่อคล้ายกันมาก
+ * ค้นด้วยชื่อจะคว้าของอีกงานมาปนจนดูไม่ออกว่าอันไหนเป็นของใคร
+ */
+async function paintTaxSub(eventId) {
+  const box = $("#taxSub");
+  if (!box) return;
+  try {
+    const rows = await api("/records?eventId=" + eventId + "&limit=200");
+    box.innerHTML = rows.length === 0
+      ? '<span class="muted">ไม่มีรายการใต้งานนี้</span>'
+      : "<ul>" + rows.map((r) =>
+          "<li>" + esc(r.ownerName) + " · " + esc(r.title)
+          + ' <span class="muted">' + esc(r.dateText || r.startDate) + "</span></li>").join("")
+        + "</ul>";
+  } catch (err) { box.textContent = err.message; }
 }
 
 /** จำนวนที่อ้างถึง — แท็กติดได้ทั้งกับงานและกับผลงาน จึงต้องบอกแยก */

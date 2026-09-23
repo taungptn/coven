@@ -151,6 +151,14 @@ const thaiFirst = sql`(${staff.firstName} ~ '[ก-๙]') DESC`;
 export interface ListRecordsFilter {
   search?: string;
   staffId?: number;
+  /**
+   * รายการที่อยู่ใต้งานนี้ — กรองด้วย **รหัส** ไม่ใช่ชื่อ
+   *
+   * หน้าจัดหมวดหมู่ใช้ดูว่างานสองชื่อที่สงสัยว่าซ้ำกันมีรายการอะไรอยู่บ้าง
+   * ก่อนตัดสินใจผสาน การเทียบด้วยชื่อใช้ไม่ได้ตรงนี้ เพราะจุดประสงค์ทั้งหมด
+   * คือการดูงานที่ "ชื่อคล้ายกันแต่คนละรหัส" ซึ่งการค้นด้วยชื่อจะคว้ามาปนกัน
+   */
+  eventId?: number;
   recordType?: string;
   /** ช่วงวันที่ของกิจกรรม (วันที่เริ่ม) — ไม่ใช่วันที่บันทึกเข้าระบบ */
   from?: string;
@@ -170,6 +178,7 @@ function recordConditions(filter: ListRecordsFilter) {
   const submitter = staff;
   const conditions = [];
   if (filter.staffId) conditions.push(eq(teacherRecords.staffId, filter.staffId));
+  if (filter.eventId) conditions.push(eq(teacherRecords.eventId, filter.eventId));
   if (filter.recordType) conditions.push(eq(recordKinds.recordType, filter.recordType));
   if (filter.fiscalYear) conditions.push(eq(teacherRecords.fiscalYear, filter.fiscalYear));
   if (filter.from) conditions.push(gte(teacherRecords.startDate, filter.from));
