@@ -14,6 +14,7 @@ import { getTemplate } from "../../db/templates.js";
 import { setComposedReply } from "../../line/composed-replies.js";
 import { reportLineActivity } from "../../discord/notify.js";
 import { confirmDraftForTeacher } from "../../records/confirm.js";
+import { checkCertificateDate } from "../../records/date-check.js";
 import { isImageMime } from "../../storage/files.js";
 import type { ToolContext } from "../types.js";
 import { requireSubmitter } from "./_staff-context.js";
@@ -176,6 +177,25 @@ export async function makeSaveCertificateDraft(ctx: ToolContext) {
         }
       }
 
+      /**
+       * ตรวจวันที่ก่อนไปต่อ — กฎอยู่ที่ records/date-check.ts
+       *
+       * ส่งกลับเป็นข้อความให้โมเดลแก้แล้วเรียกใหม่ ไม่ใช่ตอบครู เพราะครูทำอะไรไม่ได้
+       * กับเรื่องนี้ และการอ่านใหม่รอบเดียวถูกกว่าการให้ครูส่งรูปเข้ามาใหม่ทั้งใบ
+       */
+      let dateWarning: string | null = null;
+      if (input.startDate) {
+        const verdict = checkCertificateDate({
+          dateText: input.dateText,
+          startDate: input.startDate,
+        });
+        if (verdict.retry) {
+          ctx.onToolCall("save_certificate_draft", `ปฏิเสธ: วันที่ — ${verdict.retry}`);
+          return verdict.retry;
+        }
+        dateWarning = verdict.warn;
+      }
+
       const kind = await findRecordKind(input.recordType, input.activityKind);
       if (!kind) {
         const available = (await listRecordKinds())
@@ -333,7 +353,10 @@ export async function makeSaveCertificateDraft(ctx: ToolContext) {
         `${mark} ${ownerDisplay || "ไม่ทราบชื่อ"} · ${kind.name}\n` +
           `> ${input.title ?? "ไม่มีชื่อเรื่อง"}\n` +
           `> ${input.dateText ?? input.startDate ?? "ไม่มีวันที่"}` +
-          (submitter.fullName !== ownerDisplay ? `\n> ส่งโดย ${submitter.fullName}` : ""),
+          (submitter.fullName !== ownerDisplay ? `\n> ส่งโดย ${submitter.fullName}` : "") +
+          // ใบที่วันที่น่าสงสัยต้องมีคนเห็น ไม่ใช่ผ่านไปเงียบ ๆ — ครูแก้เองไม่ได้
+          // แต่เจ้าของระบบเปิด dashboard แก้ได้ทันทีถ้ารู้ว่าใบไหน
+          (dateWarning ? `\n⚠️ ${dateWarning}` : ""),
       ).catch(() => undefined);
 
       // ข้อความที่คืนให้โมเดลไม่ได้ถูกส่งหาครูแล้ว แค่บอกให้จบเทิร์นเฉย ๆ
