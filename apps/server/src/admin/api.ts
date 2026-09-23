@@ -26,6 +26,7 @@ import { guessMimeType, isImageMime, storeRecordFile } from "../storage/files.js
 import {
   availableFiscalYears,
   createRecord,
+  duplicateRecordsInEvent,
   renameRecordTitles,
   currentPeriod,
   listKinds,
@@ -690,12 +691,29 @@ export async function registerAdminApi(app: FastifyInstance): Promise<void> {
         .safeParse(request.body ?? {});
       if (!parsed.success) return reply.code(400).send({ error: "ชื่อต้องไม่ว่าง" });
 
+      const eventId = Number(request.params.id);
       const changed = await renameRecordTitles({
-        eventId: Number(request.params.id),
+        eventId,
         from: parsed.data.from,
         to: parsed.data.to,
       });
-      return reply.send({ ok: true, changed });
+
+      /**
+       * แก้ชื่อให้ตรงกันแล้วความซ้ำเพิ่งโผล่ — ยุบให้เลยในจังหวะเดียวกัน
+       *
+       * นี่คือสิ่งที่เจ้าของระบบคาดหวังจากการแก้ชื่อ: สองใบที่ต่างกันแค่จุดเดียว
+       * ควรกลายเป็นใบเดียว ไม่ใช่สองใบที่ชื่อเหมือนกัน
+       *
+       * ลบผ่าน removeRecordWithFile เพื่อให้ไฟล์บน Drive ถูกเก็บตามไปด้วย
+       * ลบตรง ๆ ที่ฐานข้อมูลจะทิ้งไฟล์กำพร้าไว้บน Drive ตลอดไป
+       */
+      let merged = 0;
+      for (const id of await duplicateRecordsInEvent(eventId)) {
+        const result = await removeRecordWithFile(id);
+        if (result.deleted) merged++;
+      }
+
+      return reply.send({ ok: true, changed, merged });
     },
   );
 

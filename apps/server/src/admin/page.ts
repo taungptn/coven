@@ -2403,9 +2403,11 @@ async function paintTaxSub(eventId) {
           const res = await api("/events/" + taxOpen + "/record-titles",
             { method: "PATCH", body: JSON.stringify({ from: was, to: title }) });
           done();
-          $("#taxMsg").textContent = res.changed > 1
-            ? "แก้ชื่อให้ " + res.changed + " รายการที่ชื่อเดิมตรงกัน"
-            : "บันทึกแล้ว";
+          /* บอกให้ครบว่าเกิดอะไรขึ้นบ้าง — การยุบใบซ้ำเป็นการลบ ต้องไม่เงียบ */
+          const parts = [];
+          if (res.changed > 1) parts.push("แก้ชื่อให้ " + res.changed + " รายการที่ชื่อเดิมตรงกัน");
+          if (res.merged > 0) parts.push("ยุบใบซ้ำของครูคนเดิม " + res.merged + " ใบ");
+          $("#taxMsg").textContent = parts.join(" · ") || "บันทึกแล้ว";
           await paintTaxSub(taxOpen);
         } catch (err) {
           done();

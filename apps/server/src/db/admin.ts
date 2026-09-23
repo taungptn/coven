@@ -405,6 +405,44 @@ export async function renameRecordTitles(args: {
   return rows.length;
 }
 
+/**
+ * ใบที่ซ้ำกันจริงในงานหนึ่ง หลังแก้ชื่อให้ตรงกันแล้ว
+ *
+ * ซ้ำจริง = **ครูคนเดียวกัน · ชื่อเดียวกัน · วันเดียวกัน** ครบสามข้อเท่านั้น
+ *
+ * เกิดจากตัวตรวจซ้ำตอนบันทึกมองไม่ออก เพราะตอนนั้นชื่อยังต่างกันอยู่ตัวเดียว
+ * ("ส.บ.ม.ท." กับ "ส.บ.ม.ท") พอแก้ชื่อให้ตรงกันทีหลัง ความซ้ำเพิ่งโผล่
+ *
+ * **ครูคนละคนไม่ใช่ใบซ้ำ ต่อให้ชื่อกับวันตรงกันเป๊ะ** — ครู ๑๒ คนไปแข่งรายการ
+ * เดียวกันวันเดียวกันได้ใบคนละใบ ยุบเมื่อไหร่คือลบผลงานของครู ๑๑ คนทิ้ง
+ *
+ * คืนเฉพาะ id ที่ควรถูกลบ เก็บใบที่เข้ามาก่อนไว้ — ตรงกับที่ตัวตรวจซ้ำตอนบันทึก
+ * ทำอยู่แล้ว (ใบเดิมอยู่ ใบใหม่ถูกกัน) ไม่ลบเองที่นี่ เพราะการลบต้องเก็บไฟล์
+ * บน Drive ตามไปด้วย ซึ่งเป็นหน้าที่ของ records/remove.ts
+ */
+export async function duplicateRecordsInEvent(eventId: number): Promise<string[]> {
+  const rows = await db
+    .select({
+      id: teacherRecords.id,
+      staffId: teacherRecords.staffId,
+      title: teacherRecords.title,
+      startDate: teacherRecords.startDate,
+      createdAt: teacherRecords.createdAt,
+    })
+    .from(teacherRecords)
+    .where(eq(teacherRecords.eventId, eventId))
+    .orderBy(asc(teacherRecords.createdAt));
+
+  const seen = new Set<string>();
+  const extra: string[] = [];
+  for (const row of rows) {
+    const key = row.staffId + "\u0000" + row.title + "\u0000" + row.startDate;
+    if (seen.has(key)) extra.push(row.id);
+    else seen.add(key);
+  }
+  return extra;
+}
+
 export async function createRecord(args: CreateRecordArgs): Promise<string> {
   const [row] = await db
     .insert(teacherRecords)
