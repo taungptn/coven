@@ -68,6 +68,7 @@ const HTML = String.raw`<!doctype html>
   .legend i.honor { background: var(--honor); }
   .legend i.other { background: var(--other); }
 
+  .pagetitle { font-size: 18px; font-weight: 700; color: var(--ink); margin: 0 0 10px; }
   .back { background: none; border: 0; color: var(--brand); font-weight: 600; padding: 0 0 12px; cursor: pointer; }
   .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; position: relative; }
   .field label { font-size: 12.5px; color: var(--soft); font-weight: 500; }
@@ -235,11 +236,10 @@ async function showList() {
     '<div class="legend">' + state.me.types.map(function (t) {
       return '<span><i class="' + t.id + '"></i>' + esc(t.short) + "</span>";
     }).join("") + "</div>" +
-    (data.editable ? "" : '<div class="note">ปีงบที่ผ่านไปแล้ว เปิดดูได้อย่างเดียว แก้ไขและลบไม่ได้</div>') +
-    /* ปุ่มนี้มีเฉพาะปีงบปัจจุบัน — ปีที่ผ่านไปแล้วเพิ่มรายการใหม่ไม่ได้อยู่แล้วที่ฝั่งเซิร์ฟเวอร์ */
-    (data.editable && !(state.viewing && state.viewing !== state.me.staffId)
-      ? '<button class="btn" id="addReport" style="margin-top:16px">+ รายงานด้วยรูปกิจกรรม</button>'
-      : "");
+    /* ไม่มีปุ่มเปิดฟอร์มรายงานที่นี่ — หน้านี้มีหน้าที่เดียวคือตรวจและแก้ของที่มีอยู่แล้ว
+       ทางเข้าฟอร์มอยู่ที่ปุ่มบนเมนูลัดทางเดียว (ดู actionFor ใน line/rich-menu.ts)
+       สองงานนี้แยกปุ่มกันบนเมนูอยู่แล้ว ใส่ซ้ำตรงนี้มีแต่ทำให้ครูสับสนว่าต่างกันตรงไหน */
+    (data.editable ? "" : '<div class="note">ปีงบที่ผ่านไปแล้ว เปิดดูได้อย่างเดียว แก้ไขและลบไม่ได้</div>');
 
   if (state.me.admin) {
     document.getElementById("who").onchange = function (e) {
@@ -249,9 +249,6 @@ async function showList() {
       showList().catch(function (err) { fatal(err.message); });
     };
   }
-
-  var addButton = document.getElementById("addReport");
-  if (addButton) addButton.onclick = function () { showReport(); };
 
   document.getElementById("year").onchange = function (e) {
     state.year = Number(e.target.value);
@@ -273,7 +270,7 @@ async function showList() {
   window.scrollTo(0, 0);
 }
 
-/* ── หน้ารายงานด้วยรูปกิจกรรม ─────────────────── */
+/* ── หน้ารายงานโดยกรอกข้อมูลเอง ────────────────── */
 
 /**
  * ชื่อครูที่ไปราชการด้วยกัน — อยู่นอกฟังก์ชันเพราะป้ายชื่อถูกวาดใหม่ทุกครั้งที่เพิ่มหรือถอด
@@ -375,7 +372,8 @@ function showReport() {
 
   app.innerHTML =
     '<button class="back" id="r_back">‹ กลับไปที่รายการ</button>' +
-    '<div class="note" style="margin:0 0 14px">รายงานผลงานที่ไม่มีเกียรติบัตร — แนบภาพกิจกรรมแล้วกรอกรายละเอียดเองครับ</div>' +
+    '<h1 class="pagetitle">รายงานโดยกรอกข้อมูลเอง</h1>' +
+    '<div class="note" style="margin:0 0 14px">ผลงานที่ไม่มีเกียรติบัตร — แนบภาพกิจกรรมแล้วกรอกรายละเอียดเองครับ</div>' +
     /* เจ้าของผลงานคือคนที่ล็อกอินอยู่เสมอ ช่องนี้จึงเป็นแค่การยืนยันให้เห็น ไม่ใช่ช่องกรอก
        ภาพกิจกรรมไม่มีชื่อใครพิมพ์อยู่บนนั้น ถ้าเปิดให้ระบุชื่อคนอื่นได้
        ก็คือเปิดให้สร้างผลงานในนามเพื่อนโดยไม่มีอะไรยืนยัน (ฝั่งเซิร์ฟเวอร์ก็ไม่รับค่านี้) */
@@ -723,7 +721,8 @@ async function boot() {
      * (ดูคำเตือนใน teacher/routes.ts) เพิ่ม path เมื่อไหร่ก็ต้องไปตั้งฝั่งนั้นด้วยทุกครั้ง
      */
     if (new URLSearchParams(location.search).get("view") === "report") {
-      await showList();
+      // ไม่วาดหน้ารายการก่อน — ครูจะเห็นรายการแวบหนึ่งแล้วโดนทับด้วยฟอร์ม
+      // ปุ่มย้อนกลับในฟอร์มเรียก showList เองอยู่แล้ว ซึ่งดึงข้อมูลสดตอนนั้น
       showReport();
       return;
     }
