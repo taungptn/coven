@@ -2212,6 +2212,132 @@ function editStaff(row) {
 }
 
 /* เก็บไว้แม้ยังไม่มีทางเข้าจากเมนู — เจ้าของระบบขอถอดออกชั่วคราว ค่อยใส่กลับทีหลัง */
+/**
+ * การจัดหมวดหมู่ — ชนิดกิจกรรม · หน่วยงาน · ชื่องาน · แท็ก
+ *
+ * สี่บัญชีนี้คือของที่ใช้ร่วมกันทั้งระบบ น้องมุดสังเลือกชนิดกิจกรรมจากที่นี่
+ * และรายงานทุกใบจัดกลุ่มด้วยหน่วยงานกับชื่องานจากที่นี่ — สะกดต่างกันนิดเดียว
+ * ก็กลายเป็นคนละรายการทันที หน้านี้จึงมีหน้าที่หลักคือ **ผสานของที่ซ้ำกัน**
+ * (เปลี่ยนชื่อให้ตรงกับที่มีอยู่แล้ว = ระบบย้ายทุกอย่างมารวมกันให้เอง)
+ *
+ * เลขที่แสดงคือจำนวนที่อ้างถึงอยู่ ใช้ตัดสินว่าอันไหนคือตัวหลักก่อนผสาน
+ * และกันการลบของที่ยังมีคนใช้ (ฝั่งเซิร์ฟเวอร์ปฏิเสธให้อีกชั้น)
+ */
+const TAX_TABS = [
+  { id: "kinds", label: "ชนิดกิจกรรม" },
+  { id: "organizers", label: "หน่วยงาน" },
+  { id: "events", label: "ชื่องาน" },
+  { id: "tags", label: "แท็ก" },
+];
+
+let taxTab = "kinds";
+
+async function showTaxonomy() {
+  const data = await api("/taxonomy");
+  const rows = data[taxTab] || [];
+
+  const tabs = TAX_TABS.map((t) =>
+    '<button class="btn ' + (t.id === taxTab ? "" : "ghost ") + 'sm" data-tab="' + t.id + '">'
+    + esc(t.label) + " " + ((data[t.id] || []).length) + "</button>").join("");
+
+  /* ชนิดกิจกรรมผูกกับหมวด จึงต้องเลือกหมวดตอนเพิ่ม ส่วนอีกสามบัญชีมีแค่ชื่อ */
+  const adder = taxTab === "kinds"
+    ? '<select id="taxType">' + recordTypes.map((t) =>
+        '<option value="' + esc(t.id) + '">' + esc(t.label) + "</option>").join("") + "</select>"
+      + '<input id="taxNew" placeholder="ชื่อชนิดใหม่">'
+      + '<button class="btn sm" id="taxAdd">เพิ่ม</button>'
+    : taxTab === "tags"
+      ? '<input id="taxNew" placeholder="ชื่อแท็กใหม่ (ไม่ต้องใส่ #)">'
+        + '<button class="btn sm" id="taxAdd">เพิ่ม</button>'
+      : '<span class="muted">หน่วยงานและชื่องานถูกสร้างเองตอนบันทึกผลงาน '
+        + "ที่นี่ใช้แก้ชื่อ ผสานตัวซ้ำ และลบตัวที่ไม่มีใครใช้</span>";
+
+  $("#main").innerHTML =
+    '<p class="muted" style="margin-top:0">แก้ชื่อให้ตรงกับรายการที่มีอยู่แล้ว = ระบบผสานให้เอง '
+    + "ย้ายผลงานทุกใบมารวมกันโดยไม่ต้องแก้ทีละรายการ<br>"
+    + "ตัวเลขหลังชื่อคือจำนวนที่อ้างถึงอยู่ ลบได้เฉพาะตัวที่ไม่มีใครใช้</p>"
+    + '<div class="bar" style="margin-bottom:12px">' + tabs + "</div>"
+    + '<div class="bar" style="margin-bottom:14px">' + adder + '<span class="muted" id="taxMsg"></span></div>'
+    + (rows.length === 0
+        ? '<p class="muted">ยังไม่มีรายการในบัญชีนี้</p>'
+        : '<div class="wrap"><table><thead><tr><th>ชื่อ</th><th>ใช้อยู่</th><th></th></tr></thead><tbody>' + rows.map((r) =>
+            "<tr><td>"
+            + '<input class="taxname" data-id="' + r.id + '" value="' + esc(r.name) + '">'
+            + (taxTab === "kinds" && r.recordType
+                ? ' <span class="pill">' + esc(typeLabel(r.recordType)) + "</span>" : "")
+            + (taxTab === "events" && (r.tags || []).length
+                ? ' <span class="muted">#' + (r.tags || []).map(esc).join(" #") + "</span>" : "")
+            + "</td>"
+            + "<td>" + taxUse(r) + "</td>"
+            + '<td><button class="btn ghost sm" data-save="' + r.id + '">บันทึก</button> '
+            + '<button class="btn ghost sm" data-del="' + r.id + '">ลบ</button></td></tr>').join("")
+          + "</tbody></table></div>");
+
+  for (const b of document.querySelectorAll("[data-tab]"))
+    b.onclick = () => { taxTab = b.dataset.tab; showTaxonomy(); };
+
+  const add = $("#taxAdd");
+  if (add) add.onclick = async () => {
+    const name = $("#taxNew").value.trim();
+    if (!name) return;
+    try {
+      if (taxTab === "kinds") {
+        await api("/kinds", { method: "POST",
+          body: JSON.stringify({ recordType: $("#taxType").value, name }) });
+      } else {
+        await api("/tags", { method: "POST", body: JSON.stringify({ name }) });
+      }
+      await reloadLists();
+      showTaxonomy();
+    } catch (err) { $("#taxMsg").textContent = err.message; }
+  };
+
+  for (const b of document.querySelectorAll("[data-save]"))
+    b.onclick = async () => {
+      const id = b.dataset.save;
+      const name = document.querySelector('.taxname[data-id="' + id + '"]').value.trim();
+      if (!name) return;
+      try {
+        const res = await api("/taxonomy/" + taxTab + "/" + id,
+          { method: "PATCH", body: JSON.stringify({ name }) });
+        /* ผสานคือผลลัพธ์ที่ตั้งใจ ไม่ใช่ความผิดพลาด — บอกให้ชัดว่าย้ายไปกี่รายการ */
+        $("#taxMsg").textContent = res.merged
+          ? "ผสานเข้ากับรายการที่มีชื่อนี้อยู่แล้ว ย้ายมา " + (res.moved || 0) + " รายการ"
+          : "บันทึกแล้ว";
+        await reloadLists();
+        setTimeout(showTaxonomy, 900);
+      } catch (err) { $("#taxMsg").textContent = err.message; }
+    };
+
+  for (const b of document.querySelectorAll("[data-del]"))
+    b.onclick = async () => {
+      const id = b.dataset.del;
+      const name = document.querySelector('.taxname[data-id="' + id + '"]').value;
+      if (!confirm('ลบ "' + name + '" ทิ้งใช่ไหม')) return;
+      try {
+        await api("/taxonomy/" + taxTab + "/" + id, { method: "DELETE" });
+        await reloadLists();
+        showTaxonomy();
+      } catch (err) { $("#taxMsg").textContent = err.message; }
+    };
+}
+
+/** จำนวนที่อ้างถึง — แท็กติดได้ทั้งกับงานและกับผลงาน จึงต้องบอกแยก */
+function taxUse(row) {
+  if (row.eventCount === undefined) return row.useCount || 0;
+  return (row.recordCount || 0) + " ผลงาน · " + (row.eventCount || 0) + " งาน";
+}
+
+function typeLabel(id) {
+  const found = recordTypes.find((t) => t.id === id);
+  return found ? found.short || found.label : id;
+}
+
+/** โหลดบัญชีที่หน้าอื่นใช้ร่วมกันใหม่ — แก้ชื่อชนิดแล้วฟอร์มเพิ่มรายการต้องเห็นทันที */
+async function reloadLists() {
+  [kinds, allTags] = await Promise.all([api("/kinds"), api("/tags")]);
+}
+
 async function showTemplates() {
   const rows = await api("/templates");
   $("#main").innerHTML =

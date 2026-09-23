@@ -13,6 +13,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FILES = ["teacher/page.ts", "admin/page.ts"];
@@ -50,5 +51,70 @@ for (const relative of FILES) {
   }
 }
 
-console.log(failures === 0 ? "\nผ่านทั้งหมด" : "\nไม่ผ่าน " + failures + " ไฟล์");
+/**
+ * ตรวจสคริปต์ของหน้าเว็บด้วยตัวแปล JS จริง
+ *
+ * ทั้งสองไฟล์เก็บหน้าเว็บเป็น String.raw ก้อนเดียว **tsc มองไม่เห็นข้างในเลย**
+ * เครื่องหมายคำพูดเพี้ยนตัวเดียวก็หน้าขาวทั้งหน้าโดย typecheck ผ่านฉลุย
+ * (เคยเกิดมาแล้วตอนเขียนหน้าจัดหมวดหมู่ — ปิดสตริงด้วย " ทั้งที่เปิดด้วย ')
+ *
+ * และตรวจด้วยว่าฟังก์ชันที่ถูกเรียกมีคนนิยามไว้จริง — showTaxonomy ถูกเรียก
+ * ตั้งแต่ commit แรกโดยไม่เคยมีตัวฟังก์ชัน กดเมนูแล้ว ReferenceError ทั้งหน้า
+ */
+const PAGES = [
+  { file: "teacher/page.ts", render: "teacherHtml" },
+  { file: "admin/page.ts", render: "adminHtml" },
+];
+
+for (const page of PAGES) {
+  const source = await readFile(join(here, "..", page.file), "utf8");
+
+  // เอาเฉพาะเนื้อใน <script> ที่ไม่ใช่ src ภายนอก
+  const scripts = [...source.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)]
+    .map((m) => m[1]!)
+    .join("\n;\n");
+
+  if (scripts.trim().length === 0) {
+    console.log("❌ " + page.file + " — หาสคริปต์ในหน้าไม่เจอ (รูปแบบไฟล์เปลี่ยนไปหรือเปล่า)");
+    failures++;
+    continue;
+  }
+
+  try {
+    new vm.Script(scripts, { filename: page.file });
+    console.log("✅ " + page.file + " — สคริปต์แปลผ่าน (" + scripts.split("\n").length + " บรรทัด)");
+  } catch (error) {
+    console.log("❌ " + page.file + " — สคริปต์แปลไม่ผ่าน: " + (error as Error).message);
+    failures++;
+    continue;
+  }
+
+  /**
+   * ฟังก์ชันที่ถูกเรียกแต่ไม่มีใครนิยาม
+   *
+   * ดูเฉพาะชื่อที่ขึ้นต้นด้วย show/render/paint/sync/wire ซึ่งเป็นฟังก์ชันของหน้านี้เอง
+   * ไม่ใช่ของเบราว์เซอร์หรือไลบรารี — กันการฟ้องผิดโดยไม่ต้องไล่รายชื่อ built-in ทั้งหมด
+   */
+  const defined = new Set(
+    [...scripts.matchAll(/function\s+([A-Za-z0-9_$]+)/g)].map((m) => m[1]!),
+  );
+  for (const m of scripts.matchAll(/\b(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\s*)?(?:function|\()/g)) {
+    defined.add(m[1]!);
+  }
+
+  const missing = new Set<string>();
+  // ต้องไม่ใช่การเรียกเมท็อด — dialog.showModal() ของเบราว์เซอร์ก็ขึ้นต้นด้วย show
+  for (const m of scripts.matchAll(/(?<![.$\w])((?:show|render|paint|sync|wire)[A-Z][A-Za-z0-9_$]*)\s*\(/g)) {
+    if (!defined.has(m[1]!)) missing.add(m[1]!);
+  }
+
+  if (missing.size === 0) {
+    console.log("✅ " + page.file + " — ฟังก์ชันที่เรียกมีครบ");
+  } else {
+    console.log("❌ " + page.file + " — เรียกฟังก์ชันที่ไม่มีใครนิยาม: " + [...missing].join(", "));
+    failures++;
+  }
+}
+
+console.log(failures === 0 ? "\nผ่านทั้งหมด" : "\nไม่ผ่าน " + failures + " ข้อ");
 process.exit(failures === 0 ? 0 : 1);
