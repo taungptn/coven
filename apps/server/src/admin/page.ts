@@ -153,8 +153,10 @@ export const ADMIN_HTML = String.raw`<!doctype html>
   .taxtable td:first-child { width: 68%; }
   .taxtable .taxname { width: 100%; min-width: 260px; }
   .taxsub { background: var(--bg); font-size: 13px; }
-  .taxsub ul { margin: 0; padding: 0 0 0 18px; }
-  .taxsub li { padding: 2px 0; }
+  .taxrows { display: flex; flex-direction: column; gap: 6px; }
+  .taxrow { display: flex; gap: 8px; align-items: center; }
+  .taxrow .taxtitle { flex: 1; min-width: 220px; }
+  .taxrow .muted { white-space: nowrap; }
   .agcost { background: #faf7f0; border-radius: 8px; padding: 10px 12px; font-size: 13px;
     color: var(--muted); margin-top: 12px; }
   .agver, .agnote { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0;
@@ -2360,12 +2362,45 @@ async function paintTaxSub(eventId) {
   if (!box) return;
   try {
     const rows = await api("/records?eventId=" + eventId + "&limit=200");
-    box.innerHTML = rows.length === 0
-      ? '<span class="muted">ไม่มีรายการใต้งานนี้</span>'
-      : "<ul>" + rows.map((r) =>
-          "<li>" + esc(r.ownerName) + " · " + esc(r.title)
-          + ' <span class="muted">' + esc(r.dateText || r.startDate) + "</span></li>").join("")
-        + "</ul>";
+    if (rows.length === 0) {
+      box.innerHTML = '<span class="muted">ไม่มีรายการใต้งานนี้</span>';
+      return;
+    }
+
+    /**
+     * ชื่อรายการแก้ได้ตรงนี้เลย
+     *
+     * งานใหญ่งานเดียวมีรายการนับสิบ และชื่อที่โมเดลอ่านมามักเพี้ยนกันคนละแบบ
+     * ("การแข่งขันพูดภาษาจีน" กับ "แข่งขันพูดภาษาจีน") การไล่แก้ทีละใบผ่าน
+     * หน้ารายงานต้องเปิดปิดหน้าต่างทีละอัน ซึ่งเป็นงานที่คนเลิกทำกลางคัน
+     * เห็นทั้งงานพร้อมกันแล้วแก้ให้ตรงกันทีเดียวคือจุดประสงค์ของหน้านี้
+     *
+     * เจ้าของกับวันที่โชว์ไว้เฉย ๆ เป็นตัวบอกว่าแถวไหนคือใบไหน แก้ที่หน้ารายงาน
+     */
+    box.innerHTML = '<div class="taxrows">' + rows.map((r) =>
+      '<div class="taxrow">'
+      + '<input class="taxtitle" data-rec="' + esc(r.id) + '" value="' + esc(r.title) + '">'
+      + '<button class="btn ghost sm" data-rsave="' + esc(r.id) + '">บันทึก</button>'
+      + '<span class="muted">' + esc(r.ownerName) + " · " + esc(r.dateText || r.startDate)
+      + "</span></div>").join("") + "</div>";
+
+    for (const b of box.querySelectorAll("[data-rsave]"))
+      b.onclick = async () => {
+        const id = b.dataset.rsave;
+        const field = box.querySelector('.taxtitle[data-rec="' + id + '"]');
+        const title = field.value.trim();
+        if (!title) return;
+        const done = busy(b);
+        try {
+          await api("/records/" + id, { method: "PATCH", body: JSON.stringify({ title }) });
+          done();
+          b.textContent = "บันทึกแล้ว";
+          setTimeout(() => { b.textContent = "บันทึก"; }, 1500);
+        } catch (err) {
+          done();
+          $("#taxMsg").textContent = err.message;
+        }
+      };
   } catch (err) { box.textContent = err.message; }
 }
 
