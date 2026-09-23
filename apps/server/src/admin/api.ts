@@ -26,6 +26,7 @@ import { guessMimeType, isImageMime, storeRecordFile } from "../storage/files.js
 import {
   availableFiscalYears,
   createRecord,
+  renameRecordTitles,
   currentPeriod,
   listKinds,
   listRecords,
@@ -671,6 +672,33 @@ export async function registerAdminApi(app: FastifyInstance): Promise<void> {
   );
 
   // ── จัดการบัญชีคำ: ชนิดกิจกรรม · หน่วยงาน · ชื่องาน ──────────
+  /**
+   * เปลี่ยนชื่อรายการทุกใบที่ชื่อเดิมตรงกัน ภายในงานเดียว
+   *
+   * แยกจาก PATCH /records/:id เพราะเจตนาต่างกัน — อันนั้นแก้ใบเดียว
+   * อันนี้คือการทำให้ทั้งงานเรียกชื่อเดียวกัน ซึ่งเป็นงานของหน้าจัดหมวดหมู่
+   */
+  app.patch<{ Params: { id: string } }>(
+    "/api/admin/events/:id/record-titles",
+    async (request, reply) => {
+      if (!requireAdmin(request, reply)) return reply;
+      if (!/^\d+$/.test(request.params.id)) {
+        return reply.code(400).send({ error: "รหัสไม่ถูกต้อง" });
+      }
+      const parsed = z
+        .object({ from: z.string().min(1), to: z.string().trim().min(1).max(500) })
+        .safeParse(request.body ?? {});
+      if (!parsed.success) return reply.code(400).send({ error: "ชื่อต้องไม่ว่าง" });
+
+      const changed = await renameRecordTitles({
+        eventId: Number(request.params.id),
+        from: parsed.data.from,
+        to: parsed.data.to,
+      });
+      return reply.send({ ok: true, changed });
+    },
+  );
+
   app.get("/api/admin/taxonomy", async (request, reply) => {
     if (!requireAdmin(request, reply)) return reply;
     const [kinds, orgs, evts, tagList] = await Promise.all([

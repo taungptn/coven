@@ -2379,7 +2379,8 @@ async function paintTaxSub(eventId) {
      */
     box.innerHTML = '<div class="taxrows">' + rows.map((r) =>
       '<div class="taxrow">'
-      + '<input class="taxtitle" data-rec="' + esc(r.id) + '" value="' + esc(r.title) + '">'
+      + '<input class="taxtitle" data-rec="' + esc(r.id) + '" data-was="' + esc(r.title)
+      + '" value="' + esc(r.title) + '">'
       + '<button class="btn ghost sm" data-rsave="' + esc(r.id) + '">บันทึก</button>'
       + '<span class="muted">' + esc(r.ownerName) + " · " + esc(r.dateText || r.startDate)
       + "</span></div>").join("") + "</div>";
@@ -2389,13 +2390,23 @@ async function paintTaxSub(eventId) {
         const id = b.dataset.rsave;
         const field = box.querySelector('.taxtitle[data-rec="' + id + '"]');
         const title = field.value.trim();
-        if (!title) return;
+        const was = field.dataset.was;
+        if (!title || title === was) return;
         const done = busy(b);
         try {
-          await api("/records/" + id, { method: "PATCH", body: JSON.stringify({ title }) });
+          /**
+           * แก้ชื่อเดียวแล้วทุกใบในงานนี้ที่ชื่อเดิมตรงกันตามไปด้วย
+           *
+           * ครูหลายสิบคนได้ใบจากรายการเดียวกัน ไล่แก้ทีละใบคืองานที่คนเลิกทำ
+           * กลางคัน — ฝั่งเซิร์ฟเวอร์จำกัดไว้ในงานนี้งานเดียว ไม่ลามข้ามงาน
+           */
+          const res = await api("/events/" + taxOpen + "/record-titles",
+            { method: "PATCH", body: JSON.stringify({ from: was, to: title }) });
           done();
-          b.textContent = "บันทึกแล้ว";
-          setTimeout(() => { b.textContent = "บันทึก"; }, 1500);
+          $("#taxMsg").textContent = res.changed > 1
+            ? "แก้ชื่อให้ " + res.changed + " รายการที่ชื่อเดิมตรงกัน"
+            : "บันทึกแล้ว";
+          await paintTaxSub(taxOpen);
         } catch (err) {
           done();
           $("#taxMsg").textContent = err.message;

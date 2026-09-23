@@ -369,6 +369,42 @@ export interface CreateRecordArgs {
  * พร้อมแนบเกียรติบัตรจริงก็ยังถูกบันทึกว่าไม่ใช่เกียรติบัตร ตอนนี้เป็น true เสมอ
  * เพราะภาพกิจกรรมกับเกียรติบัตรถูกเก็บรวมกันและนับเป็นหลักฐานเท่ากันแล้ว
  */
+/**
+ * เปลี่ยนชื่อรายการทุกใบที่ชื่อเดิมตรงกัน **ภายในงานเดียวกัน**
+ *
+ * งานใหญ่งานหนึ่งมีครูหลายสิบคนได้ใบจากรายการเดียวกัน ชื่อที่อ่านมาจึงเพี้ยน
+ * กันคนละแบบ ("การแข่งขันพูดภาษาจีน" · "แข่งขันพูดภาษาจีน") แก้ทีละใบคือ
+ * งานที่คนเลิกทำกลางคัน แก้ชื่อหนึ่งครั้งแล้วให้ทุกใบที่ชื่อเดิมตรงกันตามไปด้วย
+ *
+ * **จำกัดอยู่ในงานเดียว ไม่ลามข้ามงาน** — ชื่อรายการอย่าง "การอบรมเชิงปฏิบัติการ"
+ * ซ้ำกันได้ทั่วระบบโดยเป็นคนละเรื่องกันจริง ๆ การแก้ข้ามงานจึงเป็นการทำลายข้อมูล
+ * ของงานอื่นโดยที่คนกดไม่มีทางเห็น
+ *
+ * ไม่ลบและไม่ยุบรายการ — ใบของครูแต่ละคนคือหลักฐานคนละใบ ต่อให้ชื่อตรงกันเป๊ะ
+ * สิ่งที่ทำคือทำให้ชื่อตรงกันเพื่อให้จัดกลุ่มได้ ไม่ใช่รวมให้เหลือใบเดียว
+ */
+export async function renameRecordTitles(args: {
+  eventId: number;
+  from: string;
+  to: string;
+}): Promise<number> {
+  const to = args.to.trim();
+  if (!to) return 0;
+
+  const rows = await db
+    .update(teacherRecords)
+    .set({ title: to })
+    .where(
+      and(
+        eq(teacherRecords.eventId, args.eventId),
+        eq(teacherRecords.title, args.from),
+      ),
+    )
+    .returning({ id: teacherRecords.id });
+
+  return rows.length;
+}
+
 export async function createRecord(args: CreateRecordArgs): Promise<string> {
   const [row] = await db
     .insert(teacherRecords)
