@@ -16,6 +16,8 @@ import {
   unscheduleMyOfficeCheck,
 } from "./queue/index.js";
 import { startWorker } from "./queue/worker.js";
+import { fiscalYear } from "./db/records.js";
+import { categoryFolderLinks } from "./integrations/drive/folders.js";
 
 /**
  * เตือนเมื่อตั้งค่าไว้ครึ่ง ๆ กลาง ๆ
@@ -119,6 +121,21 @@ async function main(): Promise<void> {
     await unscheduleMyOfficeCheck().catch(() => undefined);
     console.log("[scout] ปิดการเฝ้าดู MyOffice อยู่ (ตั้ง MYOFFICE_SCOUT_ENABLED=true เพื่อเปิด)");
   }
+
+  /**
+   * อุ่นโฟลเดอร์คลังภาพไว้ตั้งแต่บูต ไม่รอให้ครูกดปุ่มแล้วค่อยหา
+   *
+   * ปุ่ม "คลังภาพ" บน LINE ต้องตอบทันที แต่การหาโฟลเดอร์คือการยิง Drive
+   * สี่ห้าครั้ง (ขอ token → หาปีงบ → หาหมวดอีกสาม) ครูคนแรกหลัง deploy ทุกครั้ง
+   * จึงต้องรอทั้งชุดนั้น ซึ่งนานพอที่ replyToken ของ LINE จะหมดอายุได้
+   *
+   * ไม่ await — Drive ล่มหรือยังไม่ได้ตั้งค่าต้องไม่กันไม่ให้ระบบขึ้น
+   */
+  void categoryFolderLinks(fiscalYear(new Date().toISOString().slice(0, 10)))
+    .then((links) => {
+      if (links) console.log(`[drive] คลังภาพพร้อมแล้ว (${links.categories.length} หมวด)`);
+    })
+    .catch((error: unknown) => console.error("[drive] เตรียมคลังภาพไม่สำเร็จ:", error));
 
   const app = await buildServer();
   await app.listen({ port: config.port, host: config.host });

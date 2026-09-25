@@ -25,6 +25,55 @@ import { getDriveClient, type UploadedFile } from "./client.js";
  * และเพื่อให้ยังหาเจอแม้ภายหลังมีการแก้ตัวสะกดชื่อ
  */
 
+/**
+ * ชั้นสูงสุดของคลังภาพ — โฟลเดอร์จริงในไดรฟ์ ไม่ใช่ตัว Shared Drive
+ *
+ * Shared Drive ทั้งไดรฟ์แชร์ด้วยลิงก์ไม่ได้ เปิดได้เฉพาะสมาชิกไดรฟ์ ครูที่กดลิงก์
+ * จึงเจอ "You need access" ทุกคน — ต้องมีโฟลเดอร์จริงคั่นไว้หนึ่งชั้นแล้วแชร์ตัวนั้น
+ *
+ * **ห้ามเปลี่ยนชื่อ** ด้วยเหตุผลเดียวกับชื่อโฟลเดอร์หมวด — ของเก่าอยู่ในชื่อนี้
+ */
+const GALLERY_ROOT_NAME = "เกียรติบัตรครู";
+
+/**
+ * จำไว้ตลอดอายุ process — ชื่อโฟลเดอร์ตายตัว id จึงไม่มีวันเปลี่ยนระหว่างรัน
+ * และปุ่มคลังภาพบน LINE ต้องตอบทันที ไม่ใช่รอถาม Drive ทุกครั้งที่ครูกด
+ */
+let galleryRootId: string | undefined;
+
+export async function ensureGalleryRoot(): Promise<string | undefined> {
+  if (galleryRootId) return galleryRootId;
+
+  const client = getDriveClient();
+  const driveId = config.googleDrive.folderId;
+  if (!client || !driveId) return undefined;
+
+  const id = await client.ensureFolder(driveId, GALLERY_ROOT_NAME);
+
+  // ตั้งสิทธิ์ทุกครั้งที่หาเจอใหม่ ไม่ใช่เฉพาะตอนสร้าง — เผื่อมีคนถอดสิทธิ์ออกไป
+  await client.shareWithLinkViewer(id).catch((error: unknown) => {
+    console.error("[drive] ตั้งสิทธิ์คลังภาพไม่สำเร็จ:", error);
+  });
+
+  /**
+   * ย้ายโฟลเดอร์ปีงบที่ยังค้างอยู่ชั้นนอกเข้ามา — ของที่อัปไว้ก่อนมีชั้นนี้
+   * ทำทุกครั้งที่หารากใหม่ ไม่ใช่ migration ครั้งเดียว เพราะถ้าพลาดรอบหนึ่ง
+   * ของก็จะค้างอยู่ข้างนอกตลอดไปโดยไม่มีอะไรฟ้อง และการย้ายซ้ำไม่ทำอะไรเสียหาย
+   */
+  for (const folder of await client.listChildFolders(driveId)) {
+    if (folder.id === id || !folder.name.startsWith("ปีงบประมาณ")) continue;
+    await client
+      .moveFile(folder.id, id)
+      .then(() => console.log(`[drive] ย้าย "${folder.name}" เข้าคลังภาพแล้ว`))
+      .catch((error: unknown) =>
+        console.error(`[drive] ย้าย "${folder.name}" ไม่สำเร็จ:`, error),
+      );
+  }
+
+  galleryRootId = id;
+  return id;
+}
+
 export function fiscalYearFolderName(fiscalYear: number): string {
   return `ปีงบประมาณ ${fiscalYear}`;
 }
@@ -117,7 +166,7 @@ export async function uploadRecordImage(
   args: UploadRecordImageArgs,
 ): Promise<(UploadedFile & { filename: string }) | undefined> {
   const client = getDriveClient();
-  const rootId = config.googleDrive.folderId;
+  const rootId = await ensureGalleryRoot();
   if (!client || !rootId) return undefined;
 
   const yearFolder = await client.ensureFolder(
@@ -208,7 +257,7 @@ export async function moveRecordImagesToFolder(args: {
   fileIds: (string | null | undefined)[];
 }): Promise<number> {
   const client = getDriveClient();
-  const rootId = config.googleDrive.folderId;
+  const rootId = await ensureGalleryRoot();
   if (!client || !rootId) return 0;
 
   const ids = args.fileIds.filter((id): id is string => Boolean(id));
@@ -258,7 +307,7 @@ export async function categoryFolderLinks(
   fiscalYear: number,
 ): Promise<GalleryLinks | undefined> {
   const client = getDriveClient();
-  const rootId = config.googleDrive.folderId;
+  const rootId = await ensureGalleryRoot();
   if (!client || !rootId) return undefined;
 
   const yearFolder = await client.ensureFolder(rootId, fiscalYearFolderName(fiscalYear));

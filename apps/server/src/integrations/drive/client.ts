@@ -243,6 +243,56 @@ export class GoogleDriveClient {
   }
 
   /**
+   * เปิดให้ "ใครมีลิงก์ก็เปิดดูได้" — ใช้กับโฟลเดอร์รากของคลังภาพเท่านั้น
+   *
+   * Shared Drive ทั้งไดรฟ์แชร์ด้วยลิงก์ไม่ได้ เปิดได้เฉพาะสมาชิกไดรฟ์
+   * แต่ **โฟลเดอร์ข้างในแชร์ได้** จึงต้องมีโฟลเดอร์จริงไว้เป็นชั้นสูงสุด
+   * แล้วแชร์ตัวนั้น ลูกทุกชั้นได้สิทธิ์ตามเอง รวมถึงปีงบที่เกิดทีหลัง
+   *
+   * ตั้งซ้ำได้ไม่เป็นไร — ถ้ามีสิทธิ์แบบนี้อยู่แล้ว Google ตอบว่าซ้ำ ซึ่งถือว่าสำเร็จ
+   */
+  async shareWithLinkViewer(fileId: string): Promise<void> {
+    const token = await this.accessToken();
+    const response = await fetch(
+      `${FILES_URL}/${encodeURIComponent(fileId)}/permissions?supportsAllDrives=true&fields=id`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ role: "reader", type: "anyone" }),
+      },
+    );
+
+    if (response.ok) return;
+
+    const detail = await response.text().catch(() => "");
+    // มีอยู่แล้ว = สำเร็จ ไม่ใช่ความผิดพลาด
+    if (detail.includes("duplicate") || detail.includes("alreadyExists")) return;
+    throw new Error(
+      `ตั้งสิทธิ์ "ใครมีลิงก์ก็ดูได้" ไม่สำเร็จ (HTTP ${response.status}): ${detail.slice(0, 300)}`,
+    );
+  }
+
+  /** โฟลเดอร์ลูกทั้งหมดของโฟลเดอร์หนึ่ง — ใช้ตอนย้ายของเก่าเข้าโครงใหม่ */
+  async listChildFolders(parentId: string): Promise<{ id: string; name: string }[]> {
+    const token = await this.accessToken();
+    const query = [
+      "mimeType='application/vnd.google-apps.folder'",
+      `'${parentId}' in parents`,
+      "trashed=false",
+    ].join(" and ");
+    const response = await fetch(
+      `${FILES_URL}?${this.driveParams()}&q=${encodeURIComponent(query)}&fields=files(id,name)`,
+      { headers: { authorization: `Bearer ${token}` } },
+    );
+    if (!response.ok) return [];
+    const data = (await response.json()) as { files?: { id: string; name: string }[] };
+    return data.files ?? [];
+  }
+
+  /**
    * ย้ายไฟล์ไปอยู่อีกโฟลเดอร์ — ไม่ได้อัปใหม่ ตัวไฟล์กับ id เดิมทั้งหมด
    *
    * Drive ผูกไฟล์กับโฟลเดอร์ด้วย parents ซึ่งเป็น **รายการ** ไม่ใช่ค่าเดียว
