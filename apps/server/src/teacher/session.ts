@@ -155,6 +155,11 @@ export async function signInWithIdToken(idToken: string): Promise<SignInResult> 
 
   const linked = await findLinkedStaff(verified.lineUserId);
   if (!linked) {
+    // ใส่ท้าย userId ไว้พอให้จับคู่กับแถวในตารางได้ ไม่เก็บทั้งตัวลง log
+    console.warn(
+      `[teacher] บัญชี LINE …${verified.lineUserId.slice(-6)} (${verified.displayName ?? "ไม่ทราบชื่อ"}) ` +
+        "ยังไม่ผูกกับทะเบียนบุคลากร",
+    );
     return {
       ok: false,
       error:

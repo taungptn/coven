@@ -162,8 +162,15 @@ export async function registerTeacherApi(app: FastifyInstance): Promise<void> {
 
     const result = await signInWithIdToken(parsed.data.idToken);
     if (!result.ok || result.staffId === undefined) {
+      /**
+       * ต้องมี log — ครูที่เข้าไม่ได้เห็นแต่ข้อความบนจอ ส่วนเราไม่เห็นอะไรเลย
+       * ทำให้แยกไม่ออกว่าติดที่ LINE (ช่องล็อกอินยังไม่เปิดสาธารณะ) หรือติดที่เรา
+       * (ยังไม่ผูกบัญชี) ซึ่งสองอย่างนี้แก้คนละทางกันสิ้นเชิง
+       */
+      console.warn(`[teacher] เข้าหน้าครูไม่สำเร็จ: ${result.error ?? "ไม่ทราบสาเหตุ"}`);
       return reply.code(401).send({ error: result.error });
     }
+    console.log(`[teacher] ${result.name ?? "staff " + result.staffId} เปิดหน้าครู`);
 
     setTeacherCookie(reply, result.staffId);
     return reply.send({ ok: true, name: result.name });
