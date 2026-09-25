@@ -113,7 +113,10 @@ export const MENU_TILES: readonly MenuTile[] = [
     tone: "accent",
     action: {
       type: "postback",
-      label: "รายงานโดยใช้รูปกิจกรรม",
+      // ตรงกับชื่อหน้าที่เปิดขึ้นมา และอยู่ในเพดาน ๒๐ ตัวของ LINE
+      // (ของเดิม ๒๒ ตัว รอดมาได้เพราะ LINE บังคับเพดานเฉพาะ action แบบ postback
+      //  ส่วนปุ่มนี้ถูกแปลงเป็น uri เมื่อตั้ง LIFF_ID แล้ว — พึ่งช่องโหว่นั้นไม่ได้)
+      label: "รายงานกรอกข้อมูลเอง",
       data: `${POSTBACK_PREFIX}activity_report`,
     },
   },
@@ -135,7 +138,9 @@ export const MENU_TILES: readonly MenuTile[] = [
     tone: "plain",
     action: {
       type: "postback",
-      label: "ดูคลังภาพเกียรติบัตร/รางวัล",
+      // LINE จำกัด label ของ action ไว้ ๒๐ ตัวอักษร — ข้อความที่ครูเห็นจริงคือ
+      // ตัวหนังสือในภาพเมนู (ช่อง label ด้านบน) ตัวนี้เป็นแค่ชื่อกำกับให้ LINE
+      label: "คลังภาพเกียรติบัตร",
       data: `${POSTBACK_PREFIX}gallery`,
     },
   },
@@ -182,6 +187,9 @@ function actionFor(tile: MenuTile): LineRichMenuAction {
     uri: `https://liff.line.me/${liffId}${suffix}`,
   };
 }
+
+/** LINE ปฏิเสธทั้งคำขอถ้ามี label ไหนยาวเกินนี้ */
+export const MAX_ACTION_LABEL = 20;
 
 export interface RichMenuDefinition {
   size: { width: number; height: number };

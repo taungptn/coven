@@ -142,9 +142,29 @@ async function main(): Promise<void> {
   console.log("✅ อัปโหลดภาพแล้ว");
 
   await client.setDefaultRichMenu(richMenuId);
+  console.log("✅ ตั้งเป็นเมนูเริ่มต้นของครูทุกคนแล้ว");
+
+  /**
+   * เก็บของเก่าหลังตัวใหม่ใช้งานได้แล้ว — LINE เก็บเมนูเก่าไว้ให้ทุกอัน
+   * (โควตา 1,000 อัน/บัญชี) ติดตั้งซ้ำสิบครั้งโดยไม่ลบ = ขยะสิบอัน
+   * ลบไม่สำเร็จก็แค่เตือน ไม่ล้มทั้งคำสั่ง เพราะเมนูใหม่ใช้งานได้แล้ว
+   */
+  if (!args.keepOld) {
+    const existing = await client.listRichMenus();
+    for (const menu of existing.filter(
+      (item) => item.name === RICH_MENU_NAME && item.richMenuId !== richMenuId,
+    )) {
+      await client
+        .deleteRichMenu(menu.richMenuId)
+        .then(() => console.log(`🗑  ลบเมนูเก่า ${menu.richMenuId}`))
+        .catch((error: unknown) =>
+          console.warn(`⚠️  ลบเมนูเก่า ${menu.richMenuId} ไม่สำเร็จ:`, error),
+        );
+    }
+  }
+
   console.log(
-    "✅ ตั้งเป็นเมนูเริ่มต้นของครูทุกคนแล้ว\n\n" +
-      "เปิดแชท LINE ของ OA แล้วดึงหน้าจอลงเพื่อรีเฟรช ถ้ายังเห็นเมนูเก่าให้ปิดเปิดแอปใหม่",
+    "\nเปิดแชท LINE ของ OA แล้วดึงหน้าจอลงเพื่อรีเฟรช ถ้ายังเห็นเมนูเก่าให้ปิดเปิดแอปใหม่",
   );
 }
 
