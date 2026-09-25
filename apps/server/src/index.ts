@@ -16,8 +16,7 @@ import {
   unscheduleMyOfficeCheck,
 } from "./queue/index.js";
 import { startWorker } from "./queue/worker.js";
-import { fiscalYear } from "./db/records.js";
-import { categoryFolderLinks } from "./integrations/drive/folders.js";
+import { ensureGalleryRoot } from "./integrations/drive/folders.js";
 
 /**
  * เตือนเมื่อตั้งค่าไว้ครึ่ง ๆ กลาง ๆ
@@ -131,9 +130,9 @@ async function main(): Promise<void> {
    *
    * ไม่ await — Drive ล่มหรือยังไม่ได้ตั้งค่าต้องไม่กันไม่ให้ระบบขึ้น
    */
-  void categoryFolderLinks(fiscalYear(new Date().toISOString().slice(0, 10)))
-    .then((links) => {
-      if (links) console.log(`[drive] คลังภาพพร้อมแล้ว (${links.categories.length} หมวด)`);
+  void ensureGalleryRoot()
+    .then((id) => {
+      if (id) console.log("[drive] คลังภาพพร้อมแล้ว");
     })
     .catch((error: unknown) => console.error("[drive] เตรียมคลังภาพไม่สำเร็จ:", error));
 

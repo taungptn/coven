@@ -7,7 +7,7 @@ import { getTemplate, type TemplateKey } from "../db/templates.js";
 import { reportLineActivity } from "../discord/notify.js";
 import { enqueueTask } from "../queue/index.js";
 import { guessMimeType, storeTaskFile } from "../storage/files.js";
-import { categoryFolderLinks } from "../integrations/drive/folders.js";
+import { galleryFolderUrl } from "../integrations/drive/folders.js";
 import { getLineClient } from "./client.js";
 import { handleTeacherText } from "./commands.js";
 import { askName, handleEnrollmentMessage } from "./enrollment.js";
@@ -141,30 +141,18 @@ const MENU_TEMPLATES: Record<MenuActionId, TemplateKey> = {
  */
 async function galleryMessage(): Promise<LineOutgoingMessage> {
   /**
-   * fiscalYear() คืนปี **พ.ศ.** มาอยู่แล้ว ห้ามบวก ๕๔๓ ซ้ำ
-   * เคยบวกซ้ำแล้วครูเห็น "ปีงบประมาณ 3112" ทั้งที่ลิงก์ถูกทุกอัน
+   * ไม่ถาม Drive ตอนกด — id ของโฟลเดอร์ตายตัว อ่านจากฐานข้อมูลพอ
+   * (เดิมค้นจากชื่อทุกครั้งที่บูตใหม่ ๖ วินาที ตกใส่ครูคนที่กดพอดีช่วงนั้น)
    */
-  const year = fiscalYear(new Date().toISOString().slice(0, 10));
-  const links = await categoryFolderLinks(year).catch((error: unknown) => {
-    console.error("[line] ขอลิงก์โฟลเดอร์คลังภาพไม่สำเร็จ:", error);
-    return undefined;
-  });
-
-  if (!links) {
+  const url = await galleryFolderUrl();
+  if (!url) {
     return { type: "text", text: await getTemplate("menu_gallery") };
   }
 
-  /**
-   * การ์ดแทนลิงก์ล้วน — ลิงก์ Drive ยาวสามบรรทัดต่ออัน สามอันกลายเป็นกำแพง
-   * ตัวหนังสือสีฟ้าที่กดยากบนมือถือ และ LINE ยังแปะกล่องพรีวิว "Google Drive:
-   * Sign-in" ต่อท้ายให้อีกสามกล่อง ซึ่งไม่ได้บอกอะไรเลย
-   *
-   * ปุ่มซ่อน url ไว้ข้างหลัง เหลือแต่ชื่อหมวดให้กด — กดพลาดยากกว่าและอ่านรู้เรื่องกว่า
-   */
   return {
     type: "flex",
     // ครูเห็นบรรทัดนี้ในรายการแชทและในการแจ้งเตือน ต้องบอกได้ว่าคืออะไร
-    altText: `คลังภาพเกียรติบัตร ปีงบประมาณ ${year}`,
+    altText: "คลังภาพเกียรติบัตรและรางวัล",
     contents: {
       type: "bubble",
       header: {
@@ -174,46 +162,28 @@ async function galleryMessage(): Promise<LineOutgoingMessage> {
         backgroundColor: "#C9600F",
         contents: [
           { type: "text", text: "คลังภาพเกียรติบัตร", color: "#FFFFFF", weight: "bold", size: "lg" },
-          { type: "text", text: `ปีงบประมาณ ${year}`, color: "#FFE9D5", size: "sm", margin: "xs" },
+          { type: "text", text: "ทุกปีงบประมาณ", color: "#FFE9D5", size: "sm", margin: "xs" },
         ],
       },
       body: {
         type: "box",
         layout: "vertical",
-        spacing: "sm",
+        spacing: "md",
         paddingAll: "16px",
         contents: [
           {
             type: "text",
-            text: "เลือกหมวดที่ต้องการเปิดดูครับ",
+            text: "เปิดแล้วเลือกปีงบประมาณ จากนั้นเลือกหมวด — พัฒนาตนเอง/วิชาชีพ · รางวัล · อื่นๆ",
             size: "sm",
             color: "#7B6A57",
             wrap: true,
           },
-          ...links.categories.map((link) => ({
-            type: "button",
-            style: "secondary",
-            height: "sm",
-            margin: "sm",
-            action: { type: "uri", label: link.label, uri: link.url },
-          })),
-        ],
-      },
-      /**
-       * ทางขึ้นชั้นบนอยู่ท้ายการ์ด — ใช้น้อยกว่าสามปุ่มบน จึงไม่ควรแย่งที่
-       * แต่ต้องมี เพราะพอขึ้นปีงบใหม่ ใบของปีที่แล้วยังต้องเปิดดูได้
-       */
-      footer: {
-        type: "box",
-        layout: "vertical",
-        paddingAll: "12px",
-        paddingTop: "0px",
-        contents: [
           {
             type: "button",
-            style: "link",
+            style: "primary",
+            color: "#C9600F",
             height: "sm",
-            action: { type: "uri", label: "ดูทุกปีงบประมาณ", uri: links.root },
+            action: { type: "uri", label: "เปิดคลังภาพ", uri: url },
           },
         ],
       },

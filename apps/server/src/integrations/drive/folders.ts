@@ -1,6 +1,7 @@
 import { extname } from "node:path";
 
 import { RECORD_TYPES, recordTypeInfo } from "../../db/record-types.js";
+import { getSetting, setSetting } from "../../db/settings.js";
 import { config } from "../../config.js";
 import { sanitizeFilename } from "../../storage/files.js";
 import { normalizeForDrive } from "../../storage/images.js";
@@ -35,14 +36,28 @@ import { getDriveClient, type UploadedFile } from "./client.js";
  */
 const GALLERY_ROOT_NAME = "เกียรติบัตรครู";
 
-/**
- * จำไว้ตลอดอายุ process — ชื่อโฟลเดอร์ตายตัว id จึงไม่มีวันเปลี่ยนระหว่างรัน
- * และปุ่มคลังภาพบน LINE ต้องตอบทันที ไม่ใช่รอถาม Drive ทุกครั้งที่ครูกด
- */
+/** จำไว้ตลอดอายุ process — id ตายตัว ไม่มีวันเปลี่ยน */
 let galleryRootId: string | undefined;
 
+/** ที่เก็บถาวร ใช้ข้ามการรีสตาร์ต */
+const SETTING_KEY = "drive.gallery_root_id";
+
+/**
+ * id ของโฟลเดอร์คลังภาพ — **ไม่ถาม Drive เลยถ้าเคยหาเจอแล้ว**
+ *
+ * วัดจากของจริง: ค้นจากชื่อครั้งแรกใช้ ๕,๙๙๒ ms · หลังจากนั้น ๐ ms
+ * แต่แคชในหน่วยความจำว่างใหม่ทุกครั้งที่ deploy ครูที่กดปุ่มในช่วงนั้นจึงรอหกวินาที
+ * นานพอที่ replyToken ของ LINE จะหมดอายุ — id ตายตัวตั้งแต่วันที่สร้าง
+ * จึงไม่มีเหตุผลให้ค้นซ้ำเลยแม้แต่ครั้งเดียว เก็บลงฐานข้อมูลแล้วอ่านจากที่นั่นแทน
+ */
 export async function ensureGalleryRoot(): Promise<string | undefined> {
   if (galleryRootId) return galleryRootId;
+
+  const saved = await getSetting(SETTING_KEY).catch(() => undefined);
+  if (saved) {
+    galleryRootId = saved;
+    return saved;
+  }
 
   const client = getDriveClient();
   const driveId = config.googleDrive.folderId;
@@ -69,6 +84,10 @@ export async function ensureGalleryRoot(): Promise<string | undefined> {
         console.error(`[drive] ย้าย "${folder.name}" ไม่สำเร็จ:`, error),
       );
   }
+
+  await setSetting(SETTING_KEY, id).catch((error: unknown) =>
+    console.error("[drive] จำ id คลังภาพไม่สำเร็จ (จะค้นใหม่รอบหน้า):", error),
+  );
 
   galleryRootId = id;
   return id;
@@ -292,36 +311,14 @@ export async function moveRecordImagesToFolder(args: {
  * ensureFolder สร้างให้ถ้ายังไม่มี — ปีงบที่ยังไม่มีใบเข้ามาเลยจะได้โฟลเดอร์ว่าง
  * ซึ่งถูกต้องกว่าการตอบว่าไม่มีอะไร และมันจะถูกใช้อยู่ดีเมื่อมีใบแรกเข้ามา
  */
-export interface GalleryLinks {
-  /** โฟลเดอร์รากที่รวมทุกปีงบ — ทางไปดูปีอื่น */
-  root: string;
-  /** โฟลเดอร์ของปีงบที่ขอมา */
-  year: string;
-  categories: { label: string; url: string }[];
-}
-
-const folderUrl = (id: string): string =>
-  `https://drive.google.com/drive/folders/${id}`;
-
-export async function categoryFolderLinks(
-  fiscalYear: number,
-): Promise<GalleryLinks | undefined> {
-  const client = getDriveClient();
-  const rootId = await ensureGalleryRoot();
-  if (!client || !rootId) return undefined;
-
-  const yearFolder = await client.ensureFolder(rootId, fiscalYearFolderName(fiscalYear));
-
-  const categories: { label: string; url: string }[] = [];
-  for (const type of RECORD_TYPES) {
-    const id = await client.ensureFolder(yearFolder, type.folder);
-    categories.push({ label: type.short, url: folderUrl(id) });
-  }
-
-  /**
-   * ส่งรากมาด้วยเสมอ — สามปุ่มหมวดพาไปได้แค่ปีงบปัจจุบัน แต่ครูต้องหยิบใบเก่า
-   * มาทำผลงานอยู่เรื่อย ๆ และพอขึ้นปีงบใหม่ ใบของปีที่แล้วก็ยังต้องเปิดดูได้
-   * ถ้าไม่มีทางขึ้นชั้นบน ครูจะติดอยู่กับปีปัจจุบันโดยไม่รู้ว่ามีปีอื่นอยู่
-   */
-  return { root: folderUrl(rootId), year: folderUrl(yearFolder), categories };
+/**
+ * ลิงก์เปิดคลังภาพ — ชั้นสูงสุดที่รวมทุกปีงบ
+ *
+ * ไม่แยกลิงก์รายหมวด เพราะหมวดอยู่ถัดเข้าไปอีกชั้นเดียวและกดต่อได้เอง
+ * ส่วนการหาโฟลเดอร์หมวดของปีปัจจุบันคือการยิง Drive อีกสามครั้งเพื่อลิงก์ที่
+ * ใช้ได้แค่ปีเดียว — พอขึ้นปีงบใหม่ก็กลายเป็นลิงก์ผิดโดยไม่มีอะไรบอก
+ */
+export async function galleryFolderUrl(): Promise<string | undefined> {
+  const id = await ensureGalleryRoot();
+  return id ? `https://drive.google.com/drive/folders/${id}` : undefined;
 }

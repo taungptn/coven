@@ -687,6 +687,22 @@ export const eventTags = pgTable(
 );
 
 /** ข้อความตอบกลับที่แก้ได้จากหน้าเว็บ — ไม่มีแถว = ใช้ค่าเริ่มต้นในโค้ด */
+/**
+ * ค่าที่ระบบค้นเจอเองแล้วไม่เปลี่ยนอีก — ไม่ใช่การตั้งค่าที่คนมาแก้
+ *
+ * ของที่คนตั้งอยู่ใน .env (ความลับ) หรือหน้า dashboard (ข้อความ ค่าเอเจ้นท์)
+ * ตารางนี้เก็บเฉพาะสิ่งที่ **ระบบหาเจอเองครั้งแรกแล้วใช้ซ้ำตลอด** เช่น id ของ
+ * โฟลเดอร์บน Drive ซึ่งตายตัวตั้งแต่วันที่สร้าง การค้นจากชื่อซ้ำทุกครั้งที่บูต
+ * คือหกวินาทีที่เสียเปล่า และตกใส่ครูคนที่กดปุ่มพอดีในช่วงนั้น
+ */
+export const appSettings = pgTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export const messageTemplates = pgTable("message_templates", {
   key: text("key").primaryKey(),
   body: text("body").notNull(),
