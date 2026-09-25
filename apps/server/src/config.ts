@@ -79,6 +79,8 @@ const envSchema = z.object({
   GOOGLE_SERVICE_ACCOUNT_EMAIL: optionalString,
   GOOGLE_PRIVATE_KEY: optionalString,
   GOOGLE_DRIVE_FOLDER_ID: optionalString,
+  /** id ของโฟลเดอร์คลังภาพ — ใส่แล้วปุ่มบนเมนูลัดยิงไป Drive ตรง ๆ ไม่ผ่านเซิร์ฟเวอร์ */
+  GOOGLE_DRIVE_GALLERY_FOLDER_ID: optionalString,
   GOOGLE_DRIVE_SHARED_DRIVE_ID: optionalString,
   GOOGLE_IMPERSONATE_EMAIL: optionalString,
   ADMIN_PASSWORD: optionalString,
@@ -124,6 +126,16 @@ const discordEnabled = Boolean(
  */
 const driveFolderId =
   env.GOOGLE_DRIVE_FOLDER_ID ?? env.GOOGLE_DRIVE_SHARED_DRIVE_ID;
+
+/**
+ * id ของโฟลเดอร์คลังภาพ — ใส่เพื่อให้ปุ่มบนเมนูลัดยิงไป Drive ตรง ๆ
+ *
+ * ระบบหา id นี้เจอเองแล้วจำไว้ในฐานข้อมูล (ดู ensureGalleryRoot) แต่สคริปต์
+ * ติดตั้งเมนูรันจากเครื่องพัฒนาซึ่งต่อฐานข้อมูลบน VPS ไม่ได้ จึงต้องบอกผ่าน .env
+ * ของเครื่องนั้น — ใส่แล้วปุ่มกลายเป็นลิงก์ตรง ไม่ต้องวิ่งผ่านเซิร์ฟเวอร์เลย
+ * ไม่ใส่ก็ยังใช้ได้ ปุ่มจะเป็น postback ที่เซิร์ฟเวอร์ตอบด้วยการ์ดแทน
+ */
+const galleryFolderId = env.GOOGLE_DRIVE_GALLERY_FOLDER_ID;
 
 /**
  * id ของ Shared Drive ใช้จำกัดขอบเขตตอนค้นหา ไม่ได้จำเป็นต่อการอัป
@@ -194,6 +206,7 @@ export const config = {
     // ใน .env ขึ้นบรรทัดใหม่จริงไม่ได้ จึงเก็บเป็น \n สองตัวอักษร ต้องแปลงกลับก่อนใช้เซ็น
     privateKey: env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, "\n"),
     folderId: driveFolderId,
+    galleryFolderId,
     sharedDriveId: sharedDriveId,
     /**
      * ใส่เมื่อ *ไม่ได้* ใช้ Shared Drive — อีเมลของคนที่ให้สวมสิทธิ์แทน
