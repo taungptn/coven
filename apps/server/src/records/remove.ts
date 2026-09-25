@@ -27,9 +27,9 @@ export interface RemoveResult {
 }
 
 export async function removeRecordWithFile(id: string): Promise<RemoveResult> {
-  const { deleted, driveFileId } = await deleteRecord(id);
+  const { deleted, driveFileIds } = await deleteRecord(id);
   if (!deleted) return { deleted: false, driveFileRemoved: false };
-  if (!driveFileId) return { deleted: true, driveFileRemoved: false };
+  if (driveFileIds.length === 0) return { deleted: true, driveFileRemoved: false };
 
   const client = getDriveClient();
   if (!client) {
@@ -40,22 +40,34 @@ export async function removeRecordWithFile(id: string): Promise<RemoveResult> {
     };
   }
 
-  try {
-    await client.trashFile(driveFileId);
-    return { deleted: true, driveFileRemoved: true };
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    console.error("[drive] ลบไฟล์ไม่สำเร็จ:", error);
-    await notifyAlert(
-      `⚠️ ลบรายการผลงานแล้ว แต่ลบไฟล์บน Drive ไม่สำเร็จ (${driveFileId}): ${detail}\n` +
-        "ไฟล์ยังค้างอยู่ใน Drive ลบด้วยมือได้",
-    ).catch(() => undefined);
-    return {
-      deleted: true,
-      driveFileRemoved: false,
-      warning: "ลบรายการแล้ว แต่ลบไฟล์บน Drive ไม่สำเร็จ — แจ้งเตือนเข้า Discord แล้ว",
-    };
+  /**
+   * ลบให้ครบทุกใบ และ **ลบใบที่เหลือต่อแม้ใบหนึ่งจะล้ม**
+   *
+   * หนึ่งรายการมีไฟล์ได้ถึงสามใบ (ภาพหลัก · ภาพเพิ่มเติม · สำเนาภาพเต็ม)
+   * ถ้าหยุดตั้งแต่ใบแรกที่ล้ม ใบที่เหลือจะค้างทั้งที่ลบได้ — และเจ้าของระบบ
+   * ลบเองไม่ได้ด้วย เพราะไฟล์เป็นของ service account ไม่ใช่ของบัญชีตัวเอง
+   */
+  const failed: string[] = [];
+  for (const fileId of driveFileIds) {
+    await client.trashFile(fileId).catch((error: unknown) => {
+      console.error(`[drive] ลบไฟล์ ${fileId} ไม่สำเร็จ:`, error);
+      failed.push(fileId);
+    });
   }
+
+  if (failed.length === 0) return { deleted: true, driveFileRemoved: true };
+
+  await notifyAlert(
+    `⚠️ ลบรายการผลงานแล้ว แต่ลบไฟล์บน Drive ไม่สำเร็จ ${failed.length} จาก ${driveFileIds.length} ใบ\n` +
+      failed.join(" · ") +
+      "\nไฟล์ยังค้างอยู่ใน Drive",
+  ).catch(() => undefined);
+
+  return {
+    deleted: true,
+    driveFileRemoved: failed.length < driveFileIds.length,
+    warning: `ลบรายการแล้ว แต่ลบไฟล์บน Drive ไม่สำเร็จ ${failed.length} ใบ — แจ้งเตือนเข้า Discord แล้ว`,
+  };
 }
 
 /**

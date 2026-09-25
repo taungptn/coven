@@ -183,7 +183,14 @@ export interface UploadRecordImageArgs {
  */
 export async function uploadRecordImage(
   args: UploadRecordImageArgs,
-): Promise<(UploadedFile & { filename: string }) | undefined> {
+): Promise<
+  | (UploadedFile & {
+      filename: string;
+      /** สำเนาภาพเต็มที่เก็บคู่กัน — มีเฉพาะตอนที่ตัดกรอบสำเร็จ */
+      fullFileId?: string;
+    })
+  | undefined
+> {
   const client = getDriveClient();
   const rootId = await ensureGalleryRoot();
   if (!client || !rootId) return undefined;
@@ -237,10 +244,11 @@ export async function uploadRecordImage(
    * ย่อด้วยเหมือนกัน (ไม่ส่งกรอบไป) — เก็บไว้เป็นหลักฐาน ไม่ใช่เก็บไว้ให้เปลืองที่
    * ล้มเหลวก็ปล่อยผ่าน ใบที่ตัดแล้วขึ้นไปเรียบร้อยแล้ว ไม่ควรพังตามกัน
    */
+  let fullFileId: string | undefined;
   if (cropped) {
     try {
       const full = await normalizeForDrive(args.data);
-      await client.uploadFile({
+      const saved = await client.uploadFile({
         folderId: staffFolder,
         filename: buildImageFilename({
           ...args,
@@ -250,12 +258,14 @@ export async function uploadRecordImage(
         mimeType: full.mimeType,
         data: full.data,
       });
+      // ต้องจด id ไว้ ไม่งั้นลบรายการแล้วสำเนานี้ค้างบน Drive ตลอดไป
+      fullFileId = saved.fileId;
     } catch (error) {
       console.error("[drive] เก็บสำเนาภาพเต็มไม่สำเร็จ:", error);
     }
   }
 
-  return { ...uploaded, filename };
+  return { ...uploaded, filename, fullFileId };
 }
 
 /**

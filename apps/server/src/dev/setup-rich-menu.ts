@@ -29,6 +29,7 @@ import {
 import {
   buildRichMenuDefinition,
   MENU_TILES,
+  MAX_ACTION_LABEL,
   RICH_MENU_NAME,
 } from "../line/rich-menu.js";
 
@@ -118,20 +119,35 @@ async function main(): Promise<void> {
     );
   }
 
+  /**
+   * ตรวจความยาว label ก่อนแตะ LINE เลย
+   *
+   * LINE ปฏิเสธทั้งคำขอถ้ามี label ไหนยาวเกิน ๒๐ ตัว และข้อความ error ของมัน
+   * บอกแค่เลขช่อง (areas[3]) ไม่บอกว่าปุ่มไหน — ตรวจเองตรงนี้ชื่อปุ่มจะอยู่ในมือ
+   */
+  const tooLong = definition.areas.filter(
+    (area) => area.action.label.length > MAX_ACTION_LABEL,
+  );
+  if (tooLong.length > 0) {
+    for (const area of tooLong) {
+      console.error(
+        `❌ label ยาว ${area.action.label.length} ตัว (เกิน ${MAX_ACTION_LABEL}): "${area.action.label}"`,
+      );
+    }
+    console.error("แก้ label ใน line/rich-menu.ts ให้สั้นลงก่อน — ยังไม่ได้แตะเมนูบน LINE");
+    process.exitCode = 1;
+    return;
+  }
+
   const client = createLineClient();
 
   /**
-   * ลบของเก่าก่อนสร้างใหม่ — LINE เก็บเมนูเก่าไว้ให้ทุกอัน (โควตา 1,000 อัน/บัญชี)
-   * ติดตั้งซ้ำสิบครั้งโดยไม่ลบ = ขยะสิบอันที่ไม่มีใครรู้ว่าอันไหนใช้อยู่
+   * **สร้างใหม่ให้สำเร็จก่อน แล้วค่อยลบของเก่า** — เคยทำกลับลำดับแล้วเจ็บมาแล้ว
+   *
+   * ลบเมนูเก่าไปก่อน พอสร้างใหม่ล้ม (label ยาวเกิน) ครูทั้งโรงเรียนเหลือแชทเปล่า ๆ
+   * ไม่มีเมนูให้กดเลย ทั้งที่ความผิดพลาดเป็นแค่ชื่อปุ่มยาวไปเจ็ดตัว
+   * ลำดับนี้อย่างแย่ที่สุดคือเหลือเมนูซ้ำ ซึ่งลบทีหลังได้เสมอ
    */
-  if (!args.keepOld) {
-    const existing = await client.listRichMenus();
-    for (const menu of existing.filter((item) => item.name === RICH_MENU_NAME)) {
-      await client.deleteRichMenu(menu.richMenuId);
-      console.log(`🗑  ลบเมนูเก่า ${menu.richMenuId}`);
-    }
-  }
-
   const richMenuId = await client.createRichMenu(definition);
   console.log(`✅ สร้างเมนู ${richMenuId}`);
 

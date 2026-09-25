@@ -224,6 +224,7 @@ async function uploadToDrive(args: {
     driveFileId: uploaded.fileId,
     driveViewUrl: uploaded.webViewLink,
     imageFilename: uploaded.filename,
+    fullDriveFileId: uploaded.fullFileId,
   });
 
   // Drive มีสำเนาแล้ว ไฟล์บนดิสก์หมดหน้าที่ — ไม่เก็บซ้ำสองที่

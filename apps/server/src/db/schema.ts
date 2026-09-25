@@ -503,6 +503,12 @@ export const teacherRecords = pgTable(
     extraImageStoragePath: text("extra_image_storage_path"),
     extraImageSha256: text("extra_image_sha256"),
     extraDriveFileId: text("extra_drive_file_id"),
+    /**
+     * สำเนาภาพเต็มที่เก็บคู่กับใบที่ตัดกรอบแล้ว — จดไว้เพื่อให้ลบตามไปได้
+     * ไม่จด = ไฟล์ค้างบน Drive ตลอดไป และเจ้าของระบบลบเองไม่ได้
+     * เพราะไฟล์เป็นของ service account
+     */
+    fullDriveFileId: text("full_drive_file_id"),
     extraDriveViewUrl: text("extra_drive_view_url"),
     /** งานใหญ่ที่รายการนี้อยู่ภายใต้ — ว่างได้ เพราะหลายใบไม่ได้อยู่ใต้งานอะไร */
     eventId: integer("event_id"),

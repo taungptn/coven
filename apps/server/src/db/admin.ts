@@ -328,19 +328,33 @@ export async function updateRecord(
  * ตัวฟังก์ชันนี้ไม่ยุ่งกับ Drive เอง — ชั้นฐานข้อมูลไม่ควรรู้จักบริการภายนอก
  * ผู้เรียกที่ records/remove.ts เป็นคนเก็บกวาดไฟล์ต่อ
  */
+/**
+ * ลบรายการ แล้วคืน **id ของไฟล์ทุกใบ** ที่ผูกอยู่
+ *
+ * หนึ่งรายการมีไฟล์บน Drive ได้ถึงสามใบ: ภาพหลัก · ภาพเพิ่มเติม · สำเนาภาพเต็ม
+ * เดิมคืนมาแต่ภาพหลัก อีกสองใบจึงค้างบน Drive ตลอดไปโดยไม่มีใครรู้
+ * — และเจ้าของระบบลบเองไม่ได้ เพราะไฟล์เป็นของ service account
+ */
 export async function deleteRecord(
   id: string,
-): Promise<{ deleted: boolean; driveFileId: string | null }> {
+): Promise<{ deleted: boolean; driveFileIds: string[] }> {
   const [removed] = await db
     .delete(teacherRecords)
     .where(eq(teacherRecords.id, id))
     .returning({
       id: teacherRecords.id,
       driveFileId: teacherRecords.driveFileId,
+      extraDriveFileId: teacherRecords.extraDriveFileId,
+      fullDriveFileId: teacherRecords.fullDriveFileId,
     });
+
   return {
     deleted: Boolean(removed),
-    driveFileId: removed?.driveFileId ?? null,
+    driveFileIds: [
+      removed?.driveFileId,
+      removed?.extraDriveFileId,
+      removed?.fullDriveFileId,
+    ].filter((value): value is string => Boolean(value)),
   };
 }
 
