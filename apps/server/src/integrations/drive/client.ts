@@ -275,6 +275,40 @@ export class GoogleDriveClient {
     );
   }
 
+  /** ทุกอย่างในโฟลเดอร์หนึ่ง ทั้งไฟล์และโฟลเดอร์ — ใช้ตอนเดินสำรวจทั้งคลัง */
+  async listChildren(
+    parentId: string,
+  ): Promise<{ id: string; name: string; mimeType: string }[]> {
+    const token = await this.accessToken();
+    const items: { id: string; name: string; mimeType: string }[] = [];
+    let pageToken: string | undefined;
+
+    /** ต้องวนหน้า — โฟลเดอร์ครูคนหนึ่งเกิน ๑๐๐ ไฟล์ได้สบายเมื่อสะสมหลายปี */
+    do {
+      const params = new URLSearchParams({
+        q: `'${parentId}' in parents and trashed=false`,
+        fields: "nextPageToken,files(id,name,mimeType)",
+        pageSize: "200",
+      });
+      if (pageToken) params.set("pageToken", pageToken);
+
+      const response = await fetch(
+        `${FILES_URL}?${this.driveParams()}&${params.toString()}`,
+        { headers: { authorization: `Bearer ${token}` } },
+      );
+      if (!response.ok) break;
+
+      const data = (await response.json()) as {
+        files?: { id: string; name: string; mimeType: string }[];
+        nextPageToken?: string;
+      };
+      items.push(...(data.files ?? []));
+      pageToken = data.nextPageToken;
+    } while (pageToken);
+
+    return items;
+  }
+
   /** โฟลเดอร์ลูกทั้งหมดของโฟลเดอร์หนึ่ง — ใช้ตอนย้ายของเก่าเข้าโครงใหม่ */
   async listChildFolders(parentId: string): Promise<{ id: string; name: string }[]> {
     const token = await this.accessToken();
