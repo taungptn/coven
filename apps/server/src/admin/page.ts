@@ -151,8 +151,11 @@ export const ADMIN_HTML = String.raw`<!doctype html>
      ช่องแคบทำให้เห็นทีละไม่กี่คำ ซึ่งใช้ตัดสินไม่ได้เลยว่าสองรายการนี้ซ้ำกันไหม
      อันเป็นงานหลักของหน้านี้ */
   .taxtable td:first-child { width: 68%; }
-  .taxtable .taxname { width: 100%; min-width: 260px; }
-  .taxtable .taxtags { width: 100%; margin-top: 6px; font-size: 13px; color: var(--brand); }
+  .taxtable .taxname { flex: 1 1 200px; min-width: 160px; }
+  /* แท็กสั้น ๆ ต่อท้ายชื่อ ไม่ใช่ช่องเต็มบรรทัดข้างล่าง — มันเป็นของประกอบ
+     ไม่ใช่ของหลัก และการกินทั้งบรรทัดทำให้ตารางยาวขึ้นเท่าตัวโดยไม่ได้อะไร */
+  .taxtable .taxtags { flex: 0 1 150px; min-width: 110px; font-size: 12px;
+    color: var(--brand); padding: 5px 8px; }
 
   /* แถวงานที่กางอยู่ = กล่องพ่อ — ทาสีและขีดแถบซ้ายให้เห็นว่ารายการข้างล่าง
      เป็นของแถวนี้ ไม่ใช่แถวถัดไป ซึ่งเป็นความสับสนที่เกิดทันทีเมื่อตารางยาว */
@@ -160,9 +163,12 @@ export const ADMIN_HTML = String.raw`<!doctype html>
   .taxtable tr.open > td:first-child { box-shadow: inset 3px 0 0 var(--brand); }
   /* ลูกศรกับชื่ออยู่บรรทัดเดียวกัน — ช่องชื่อกว้างเต็มแถว ถ้าปล่อยลอยไว้
      ลูกศรจะไปอยู่บรรทัดบนเหมือนตัวอักษรหลงมา */
-  .taxhead { display: flex; align-items: center; gap: 6px; }
+  .taxhead { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .taxcaret { color: var(--brand); font-weight: 700; font-size: 17px; line-height: 1;
-    width: 12px; flex: 0 0 auto; text-align: center; }
+    width: 14px; flex: 0 0 auto; text-align: center; cursor: pointer; user-select: none; }
+  /* ชื่องานกดได้เอง ไม่ต้องมีปุ่มแยก — แต่ยังพิมพ์แก้ได้เหมือนเดิม */
+  .taxtable .taxname.clickable { cursor: text; }
+  .taxtable .taxname.clickable:hover { border-color: var(--brand); }
 
   /* กล่องลูก — พื้นเข้มกว่า เยื้องเข้ามา และมีแถบซ้ายต่อจากกล่องพ่อ */
   .taxsub > td { background: var(--bg); font-size: 13px;
@@ -2293,25 +2299,23 @@ async function showTaxonomy() {
         ? '<p class="muted">ยังไม่มีรายการในบัญชีนี้</p>'
         : '<div class="wrap"><table class="taxtable"><thead><tr><th>ชื่อ</th><th>ใช้อยู่</th><th></th></tr></thead><tbody>' + rows.map((r) =>
             "<tr" + (taxOpen === r.id ? ' class="open"' : "") + '><td><div class="taxhead">'
-            + (taxTab === "events" && r.useCount
-                ? '<span class="taxcaret">' + (taxOpen === r.id ? "⌄" : "›") + "</span>" : "")
-            + '<input class="taxname" data-id="' + r.id + '" value="' + esc(r.name) + '"></div>'
-            + (taxTab === "kinds" && r.recordType
-                ? ' <span class="pill">' + esc(typeLabel(r.recordType)) + "</span>" : "")
-            /* แท็กผูกกับ "งาน" ไม่ใช่กับผลงานรายใบ — ติดที่นี่ครั้งเดียวแล้วทุกใบ
-               ในงานนั้นถูกค้นเจอด้วยแท็กนี้ทันที ไม่ต้องไล่ติดทีละใบ */
+            + (canOpen(r)
+                ? '<span class="taxcaret" data-open="' + r.id + '">'
+                  + (taxOpen === r.id ? "⌄" : "›") + "</span>" : "")
+            + '<input class="taxname' + (canOpen(r) ? " clickable" : "")
+              + '" data-id="' + r.id + '"'
+              + (canOpen(r) ? ' data-peek="' + r.id + '"' : "")
+              + ' value="' + esc(r.name) + '">'
             + (taxTab === "events"
                 ? '<input class="taxtags" data-id="' + r.id + '" value="'
                   + esc((r.tags || []).map((t) => "#" + t).join(" "))
-                  + '" placeholder="#แท็ก คั่นด้วยเว้นวรรค — ผูกกับทุกใบในงานนี้">' : "")
+                  + '" placeholder="#แท็ก">' : "")
+            + "</div>"
+            + (taxTab === "kinds" && r.recordType
+                ? ' <span class="pill">' + esc(typeLabel(r.recordType)) + "</span>" : "")
             + "</td>"
             + "<td>" + taxUse(r) + "</td>"
             + "<td>"
-            /* กางดูได้เฉพาะชื่องาน เพราะรายการผูกกับงานด้วยรหัสตรง ๆ
-               ส่วนหน่วยงานผูกแบบหลายต่อหลาย ต้องมีตัวกรองคนละตัว ยังไม่ได้ทำ */
-            + (taxTab === "events" && r.useCount
-                ? '<button class="btn ' + (taxOpen === r.id ? "" : "ghost ") + 'sm" data-open="'
-                  + r.id + '">' + (taxOpen === r.id ? "ซ่อน" : "ดูรายการ") + "</button> " : "")
             + '<button class="btn ghost sm" data-save="' + r.id + '">บันทึก</button> '
             + '<button class="btn ghost sm" data-del="' + r.id + '">ลบ</button></td></tr>'
             + (taxOpen === r.id
@@ -2325,6 +2329,23 @@ async function showTaxonomy() {
     b.onclick = () => {
       taxOpen = taxOpen === Number(b.dataset.open) ? null : Number(b.dataset.open);
       showTaxonomy();
+    };
+
+  /**
+   * กดที่ชื่องานแล้วกางเลย ไม่ต้องหาปุ่ม
+   *
+   * เปิดอย่างเดียว ไม่สลับปิด — ไม่งั้นคลิกเพื่อวางเคอร์เซอร์กลางชื่อตอนกำลัง
+   * แก้คำผิดจะพับรายการทิ้งไปเฉย ๆ ปิดใช้ลูกศรข้างหน้าแทน
+   */
+  for (const b of document.querySelectorAll("[data-peek]"))
+    b.onfocus = () => {
+      const id = Number(b.dataset.peek);
+      if (taxOpen === id) return;
+      taxOpen = id;
+      showTaxonomy();
+      // วาดใหม่แล้วช่องเดิมหายไป ต้องคืนโฟกัสให้ช่องที่เพิ่งวาด
+      const again = document.querySelector('.taxname[data-id="' + id + '"]');
+      if (again) again.focus();
     };
 
   // โหลดรายการใต้งานที่กางอยู่ หลังวาดตารางเสร็จแล้ว ไม่ให้ตารางรอ
@@ -2388,6 +2409,11 @@ async function showTaxonomy() {
         showTaxonomy();
       } catch (err) { $("#taxMsg").textContent = err.message; }
     };
+}
+
+/** กางดูได้เฉพาะชื่องานที่มีรายการอยู่ — หน่วยงานผูกแบบหลายต่อหลาย ต้องใช้ตัวกรองคนละตัว */
+function canOpen(row) {
+  return taxTab === "events" && Boolean(row.useCount);
 }
 
 /**

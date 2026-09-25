@@ -63,13 +63,27 @@ export interface LineWebhookBody {
   events: LineWebhookEvent[];
 }
 
-/** ข้อความที่ส่งออก — ระบบนี้ส่งเฉพาะข้อความล้วน */
 export interface LineOutgoingTextMessage {
   type: "text";
   text: string;
 }
 
-export type LineOutgoingMessage = LineOutgoingTextMessage;
+/**
+ * การ์ด Flex — ใช้เฉพาะที่ลิงก์ล้วนอ่านยากจริง ๆ (ปุ่มคลังภาพ)
+ *
+ * ไม่ประกาศโครง Flex ทั้งก้อนเป็นชนิด เพราะสเปกของ LINE ใหญ่มากและเปลี่ยนได้
+ * การไล่ประกาศตามจะกลายเป็นงานดูแลที่ไม่ได้อะไรกลับมา — ที่ต้องถูกคือ altText
+ * ซึ่งเป็นสิ่งเดียวที่ครูเห็นในรายการแชทและในการแจ้งเตือน
+ */
+export interface LineOutgoingFlexMessage {
+  type: "flex";
+  altText: string;
+  contents: Record<string, unknown>;
+}
+
+export type LineOutgoingMessage =
+  | LineOutgoingTextMessage
+  | LineOutgoingFlexMessage;
 
 /** replyToken ปลอมที่ LINE ยิงมาตอนกดปุ่ม Verify ในหน้า console */
 export const LINE_VERIFY_REPLY_TOKEN = "00000000000000000000000000000000";

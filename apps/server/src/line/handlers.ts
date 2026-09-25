@@ -139,19 +139,86 @@ const MENU_TEMPLATES: Record<MenuActionId, TemplateKey> = {
  *
  * ตั้งค่า Drive ไม่ครบก็ถอยไปใช้เทมเพลตตามปกติ ไม่ใช่ตอบเงียบ
  */
-async function galleryText(): Promise<string> {
+async function galleryMessage(): Promise<LineOutgoingMessage> {
+  /**
+   * fiscalYear() คืนปี **พ.ศ.** มาอยู่แล้ว ห้ามบวก ๕๔๓ ซ้ำ
+   * เคยบวกซ้ำแล้วครูเห็น "ปีงบประมาณ 3112" ทั้งที่ลิงก์ถูกทุกอัน
+   */
   const year = fiscalYear(new Date().toISOString().slice(0, 10));
   const links = await categoryFolderLinks(year).catch((error: unknown) => {
     console.error("[line] ขอลิงก์โฟลเดอร์คลังภาพไม่สำเร็จ:", error);
-    return [];
+    return undefined;
   });
 
-  if (links.length === 0) return getTemplate("menu_gallery");
+  if (!links) {
+    return { type: "text", text: await getTemplate("menu_gallery") };
+  }
 
-  return (
-    `คลังภาพปีงบประมาณ ${year + 543} ครับ\n\n` +
-    links.map((link) => `${link.label}\n${link.url}`).join("\n\n")
-  );
+  /**
+   * การ์ดแทนลิงก์ล้วน — ลิงก์ Drive ยาวสามบรรทัดต่ออัน สามอันกลายเป็นกำแพง
+   * ตัวหนังสือสีฟ้าที่กดยากบนมือถือ และ LINE ยังแปะกล่องพรีวิว "Google Drive:
+   * Sign-in" ต่อท้ายให้อีกสามกล่อง ซึ่งไม่ได้บอกอะไรเลย
+   *
+   * ปุ่มซ่อน url ไว้ข้างหลัง เหลือแต่ชื่อหมวดให้กด — กดพลาดยากกว่าและอ่านรู้เรื่องกว่า
+   */
+  return {
+    type: "flex",
+    // ครูเห็นบรรทัดนี้ในรายการแชทและในการแจ้งเตือน ต้องบอกได้ว่าคืออะไร
+    altText: `คลังภาพเกียรติบัตร ปีงบประมาณ ${year}`,
+    contents: {
+      type: "bubble",
+      header: {
+        type: "box",
+        layout: "vertical",
+        paddingAll: "16px",
+        backgroundColor: "#C9600F",
+        contents: [
+          { type: "text", text: "คลังภาพเกียรติบัตร", color: "#FFFFFF", weight: "bold", size: "lg" },
+          { type: "text", text: `ปีงบประมาณ ${year}`, color: "#FFE9D5", size: "sm", margin: "xs" },
+        ],
+      },
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "sm",
+        paddingAll: "16px",
+        contents: [
+          {
+            type: "text",
+            text: "เลือกหมวดที่ต้องการเปิดดูครับ",
+            size: "sm",
+            color: "#7B6A57",
+            wrap: true,
+          },
+          ...links.categories.map((link) => ({
+            type: "button",
+            style: "secondary",
+            height: "sm",
+            margin: "sm",
+            action: { type: "uri", label: link.label, uri: link.url },
+          })),
+        ],
+      },
+      /**
+       * ทางขึ้นชั้นบนอยู่ท้ายการ์ด — ใช้น้อยกว่าสามปุ่มบน จึงไม่ควรแย่งที่
+       * แต่ต้องมี เพราะพอขึ้นปีงบใหม่ ใบของปีที่แล้วยังต้องเปิดดูได้
+       */
+      footer: {
+        type: "box",
+        layout: "vertical",
+        paddingAll: "12px",
+        paddingTop: "0px",
+        contents: [
+          {
+            type: "button",
+            style: "link",
+            height: "sm",
+            action: { type: "uri", label: "ดูทุกปีงบประมาณ", uri: links.root },
+          },
+        ],
+      },
+    },
+  };
 }
 
 /**
@@ -180,13 +247,13 @@ async function handlePostback(
 
   // ยังไม่ผูกบัญชี = ยังไม่รู้ว่าใครกด ต้องผูกก่อนเหมือนทางอื่นทุกทาง
   const linked = await findLinkedStaff(userId);
-  const text = !linked
-    ? await askName()
+  const message: LineOutgoingMessage = !linked
+    ? { type: "text", text: await askName() }
     : action === "gallery"
-      ? await galleryText()
-      : await getTemplate(MENU_TEMPLATES[action]);
+      ? await galleryMessage()
+      : { type: "text", text: await getTemplate(MENU_TEMPLATES[action]) };
 
-  await deps.reply(event.replyToken, [{ type: "text", text }]);
+  await deps.reply(event.replyToken, [message]);
 }
 
 async function handleMessage(

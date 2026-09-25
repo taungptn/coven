@@ -40,7 +40,8 @@ const sent: string[] = [];
 function makeDeps(imagePath: string | null): LineHandlerDeps {
   return {
     reply: async (_token, messages) => {
-      for (const m of messages) sent.push(m.text);
+      // การ์ด Flex ไม่มี text — เก็บ altText แทน เพื่อให้เทสต์ที่เทียบข้อความยังใช้ได้
+      for (const m of messages) sent.push(m.type === "text" ? m.text : m.altText);
     },
     fetchContent: async () => {
       if (!imagePath) throw new Error("ไม่ได้ระบุรูปสำหรับทดสอบ");

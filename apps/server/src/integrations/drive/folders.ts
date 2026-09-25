@@ -243,22 +243,36 @@ export async function moveRecordImagesToFolder(args: {
  * ensureFolder สร้างให้ถ้ายังไม่มี — ปีงบที่ยังไม่มีใบเข้ามาเลยจะได้โฟลเดอร์ว่าง
  * ซึ่งถูกต้องกว่าการตอบว่าไม่มีอะไร และมันจะถูกใช้อยู่ดีเมื่อมีใบแรกเข้ามา
  */
+export interface GalleryLinks {
+  /** โฟลเดอร์รากที่รวมทุกปีงบ — ทางไปดูปีอื่น */
+  root: string;
+  /** โฟลเดอร์ของปีงบที่ขอมา */
+  year: string;
+  categories: { label: string; url: string }[];
+}
+
+const folderUrl = (id: string): string =>
+  `https://drive.google.com/drive/folders/${id}`;
+
 export async function categoryFolderLinks(
   fiscalYear: number,
-): Promise<{ label: string; url: string }[]> {
+): Promise<GalleryLinks | undefined> {
   const client = getDriveClient();
   const rootId = config.googleDrive.folderId;
-  if (!client || !rootId) return [];
+  if (!client || !rootId) return undefined;
 
   const yearFolder = await client.ensureFolder(rootId, fiscalYearFolderName(fiscalYear));
 
-  const links: { label: string; url: string }[] = [];
+  const categories: { label: string; url: string }[] = [];
   for (const type of RECORD_TYPES) {
     const id = await client.ensureFolder(yearFolder, type.folder);
-    links.push({
-      label: type.short,
-      url: `https://drive.google.com/drive/folders/${id}`,
-    });
+    categories.push({ label: type.short, url: folderUrl(id) });
   }
-  return links;
+
+  /**
+   * ส่งรากมาด้วยเสมอ — สามปุ่มหมวดพาไปได้แค่ปีงบปัจจุบัน แต่ครูต้องหยิบใบเก่า
+   * มาทำผลงานอยู่เรื่อย ๆ และพอขึ้นปีงบใหม่ ใบของปีที่แล้วก็ยังต้องเปิดดูได้
+   * ถ้าไม่มีทางขึ้นชั้นบน ครูจะติดอยู่กับปีปัจจุบันโดยไม่รู้ว่ามีปีอื่นอยู่
+   */
+  return { root: folderUrl(rootId), year: folderUrl(yearFolder), categories };
 }
