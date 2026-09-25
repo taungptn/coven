@@ -177,6 +177,22 @@ function actionFor(tile: MenuTile): LineRichMenuAction {
 
   const id = parseMenuPostback(tile.action.data);
 
+  /**
+   * ปุ่มคลังภาพยิงไป Drive ตรง ๆ เมื่อรู้ id ของโฟลเดอร์
+   *
+   * **ไม่มีเซิร์ฟเวอร์อยู่ในเส้นทางเลย** — เปิดทันทีเหมือนปุ่ม LIFF ต่างจาก
+   * postback ที่ต้องวิ่งไป LINE → webhook เรา → ตอบกลับ → LINE ส่งให้ครู
+   * ซึ่งเงียบสนิทระหว่างทางจนครูกดซ้ำแล้วได้คำตอบมาพร้อมกันหลายอัน
+   *
+   * ยังเก็บทาง postback ไว้เป็นทางสำรองตอนยังไม่ได้ใส่ id
+   */
+  if (id === "gallery" && config.googleDrive.galleryFolderId) {
+    return {
+      type: "uri",
+      label: tile.action.label,
+      uri: `https://drive.google.com/drive/folders/${config.googleDrive.galleryFolderId}`,
+    };
+  }
   const suffix = id ? LIFF_TILES[id] : undefined;
   if (suffix === undefined) return tile.action;
 

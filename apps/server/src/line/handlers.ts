@@ -139,24 +139,20 @@ const MENU_TEMPLATES: Record<MenuActionId, TemplateKey> = {
  *
  * ตั้งค่า Drive ไม่ครบก็ถอยไปใช้เทมเพลตตามปกติ ไม่ใช่ตอบเงียบ
  */
-async function galleryMessages(): Promise<LineOutgoingMessage[]> {
+async function galleryMessage(): Promise<LineOutgoingMessage> {
   /**
    * ไม่ถาม Drive ตอนกด — id ของโฟลเดอร์ตายตัว อ่านจากฐานข้อมูลพอ
    * (เดิมค้นจากชื่อทุกครั้งที่บูตใหม่ ๖ วินาที ตกใส่ครูคนที่กดพอดีช่วงนั้น)
    */
   const url = await galleryFolderUrl();
   if (!url) {
-    return [{ type: "text", text: await getTemplate("menu_gallery") }];
+    return { type: "text", text: await getTemplate("menu_gallery") };
   }
 
-  /**
-   * การ์ดใบเดียวพอ — LINE บนคอมแสดง Flex และกดปุ่มได้เหมือนกัน
-   * ไม่ต้องส่ง url เป็นตัวหนังสือตามมาอีกข้อความให้รกแชท
-   */
-  return [{
+  return {
     type: "flex",
     // ครูเห็นบรรทัดนี้ในรายการแชทและในการแจ้งเตือน ต้องบอกได้ว่าคืออะไร
-    altText: "ทางเข้าไดรฟ์คลังเก็บเกียรติบัตร・รางวัล",
+    altText: "คลังภาพเกียรติบัตรและรางวัล",
     contents: {
       type: "bubble",
       header: {
@@ -165,14 +161,7 @@ async function galleryMessages(): Promise<LineOutgoingMessage[]> {
         paddingAll: "16px",
         backgroundColor: "#C9600F",
         contents: [
-          {
-            type: "text",
-            text: "ทางเข้าไดรฟ์คลังเก็บเกียรติบัตร・รางวัล",
-            color: "#FFFFFF",
-            weight: "bold",
-            size: "md",
-            wrap: true,
-          },
+          { type: "text", text: "คลังภาพเกียรติบัตร", color: "#FFFFFF", weight: "bold", size: "lg" },
           { type: "text", text: "ทุกปีงบประมาณ", color: "#FFE9D5", size: "sm", margin: "xs" },
         ],
       },
@@ -199,7 +188,7 @@ async function galleryMessages(): Promise<LineOutgoingMessage[]> {
         ],
       },
     },
-  }];
+  };
 }
 
 /**
@@ -228,13 +217,13 @@ async function handlePostback(
 
   // ยังไม่ผูกบัญชี = ยังไม่รู้ว่าใครกด ต้องผูกก่อนเหมือนทางอื่นทุกทาง
   const linked = await findLinkedStaff(userId);
-  const messages: LineOutgoingMessage[] = !linked
-    ? [{ type: "text", text: await askName() }]
+  const message: LineOutgoingMessage = !linked
+    ? { type: "text", text: await askName() }
     : action === "gallery"
-      ? await galleryMessages()
-      : [{ type: "text", text: await getTemplate(MENU_TEMPLATES[action]) }];
+      ? await galleryMessage()
+      : { type: "text", text: await getTemplate(MENU_TEMPLATES[action]) };
 
-  await deps.reply(event.replyToken, messages);
+  await deps.reply(event.replyToken, [message]);
 }
 
 async function handleMessage(

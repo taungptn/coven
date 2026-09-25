@@ -329,7 +329,6 @@ export async function moveRecordImagesToFolder(args: {
  * ใช้ได้แค่ปีเดียว — พอขึ้นปีงบใหม่ก็กลายเป็นลิงก์ผิดโดยไม่มีอะไรบอก
  */
 export async function galleryFolderUrl(): Promise<string | undefined> {
-  // ตั้งไว้ใน .env = ไม่ต้องแตะแม้แต่ฐานข้อมูล ตอบได้ทันทีตั้งแต่วินาทีที่บูตเสร็จ
-  const id = config.googleDrive.galleryFolderId ?? (await ensureGalleryRoot());
+  const id = await ensureGalleryRoot();
   return id ? `https://drive.google.com/drive/folders/${id}` : undefined;
 }
