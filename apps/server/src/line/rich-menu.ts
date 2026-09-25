@@ -33,6 +33,7 @@ export const RICH_MENU_CHAT_BAR_TEXT = "เมนู";
 export type MenuActionId =
   | "activity_report"
   | "review_records"
+  | "gallery"
   | "leave_check"
   | "hr_forms";
 
@@ -45,9 +46,14 @@ export function parseMenuPostback(data: string): MenuActionId | undefined {
   return MENU_ACTION_IDS.has(id) ? (id as MenuActionId) : undefined;
 }
 
+/**
+ * leave_check ยังอยู่ทั้งที่ไม่มีปุ่มแล้ว — เมนูรุ่นเก่าค้างอยู่ในเครื่องครูที่ยัง
+ * ไม่ได้ดึงหน้าจอรีเฟรช กดแล้วต้องได้คำตอบ ไม่ใช่เงียบหรือขึ้นว่าไม่รู้จักปุ่ม
+ */
 const MENU_ACTION_IDS = new Set<string>([
   "activity_report",
   "review_records",
+  "gallery",
   "leave_check",
   "hr_forms",
 ]);
@@ -76,7 +82,7 @@ export interface MenuTile {
   label: string;
   /** บรรทัดเล็กใต้ป้าย เว้นได้ */
   hint?: string;
-  icon: "certificate" | "camera" | "clipboard" | "calendar" | "form";
+  icon: "certificate" | "camera" | "clipboard" | "calendar" | "gallery" | "form";
   /** primary = ช่องเด่นสีเข้ม (ช่องบนซ้าย ที่มีโลโก้อยู่ด้วย) */
   tone: "primary" | "accent" | "plain";
   /** วางโลโก้โรงเรียนไว้ในช่องนี้ */
@@ -124,13 +130,13 @@ export const MENU_TILES: readonly MenuTile[] = [
   },
   {
     bounds: { x: 833, y: ROW_HEIGHT, width: 834, height: ROW_HEIGHT },
-    label: "ตรวจสอบการลา",
-    icon: "calendar",
+    label: "ดูคลังภาพ\nเกียรติบัตร/รางวัล",
+    icon: "gallery",
     tone: "plain",
     action: {
       type: "postback",
-      label: "ตรวจสอบการลา",
-      data: `${POSTBACK_PREFIX}leave_check`,
+      label: "ดูคลังภาพเกียรติบัตร/รางวัล",
+      data: `${POSTBACK_PREFIX}gallery`,
     },
   },
   {

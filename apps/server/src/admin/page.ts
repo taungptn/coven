@@ -153,11 +153,26 @@ export const ADMIN_HTML = String.raw`<!doctype html>
   .taxtable td:first-child { width: 68%; }
   .taxtable .taxname { width: 100%; min-width: 260px; }
   .taxtable .taxtags { width: 100%; margin-top: 6px; font-size: 13px; color: var(--brand); }
-  .taxsub { background: var(--bg); font-size: 13px; }
+
+  /* แถวงานที่กางอยู่ = กล่องพ่อ — ทาสีและขีดแถบซ้ายให้เห็นว่ารายการข้างล่าง
+     เป็นของแถวนี้ ไม่ใช่แถวถัดไป ซึ่งเป็นความสับสนที่เกิดทันทีเมื่อตารางยาว */
+  .taxtable tr.open > td { background: #fdf3e8; border-bottom: 0; }
+  .taxtable tr.open > td:first-child { box-shadow: inset 3px 0 0 var(--brand); }
+  /* ลูกศรกับชื่ออยู่บรรทัดเดียวกัน — ช่องชื่อกว้างเต็มแถว ถ้าปล่อยลอยไว้
+     ลูกศรจะไปอยู่บรรทัดบนเหมือนตัวอักษรหลงมา */
+  .taxhead { display: flex; align-items: center; gap: 6px; }
+  .taxcaret { color: var(--brand); font-weight: 700; font-size: 17px; line-height: 1;
+    width: 12px; flex: 0 0 auto; text-align: center; }
+
+  /* กล่องลูก — พื้นเข้มกว่า เยื้องเข้ามา และมีแถบซ้ายต่อจากกล่องพ่อ */
+  .taxsub > td { background: var(--bg); font-size: 13px;
+    padding: 10px 12px 14px 26px; box-shadow: inset 3px 0 0 var(--brand); }
   .taxrows { display: flex; flex-direction: column; gap: 6px; }
-  .taxrow { display: flex; gap: 8px; align-items: center; }
+  .taxrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    padding: 7px 9px; }
   .taxrow .taxtitle { flex: 1; min-width: 220px; }
-  .taxrow .muted { white-space: nowrap; }
+  .taxrow .muted { white-space: nowrap; font-size: 12.5px; }
   .agcost { background: #faf7f0; border-radius: 8px; padding: 10px 12px; font-size: 13px;
     color: var(--muted); margin-top: 12px; }
   .agver, .agnote { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0;
@@ -2277,8 +2292,10 @@ async function showTaxonomy() {
     + (rows.length === 0
         ? '<p class="muted">ยังไม่มีรายการในบัญชีนี้</p>'
         : '<div class="wrap"><table class="taxtable"><thead><tr><th>ชื่อ</th><th>ใช้อยู่</th><th></th></tr></thead><tbody>' + rows.map((r) =>
-            "<tr><td>"
-            + '<input class="taxname" data-id="' + r.id + '" value="' + esc(r.name) + '">'
+            "<tr" + (taxOpen === r.id ? ' class="open"' : "") + '><td><div class="taxhead">'
+            + (taxTab === "events" && r.useCount
+                ? '<span class="taxcaret">' + (taxOpen === r.id ? "⌄" : "›") + "</span>" : "")
+            + '<input class="taxname" data-id="' + r.id + '" value="' + esc(r.name) + '"></div>'
             + (taxTab === "kinds" && r.recordType
                 ? ' <span class="pill">' + esc(typeLabel(r.recordType)) + "</span>" : "")
             /* แท็กผูกกับ "งาน" ไม่ใช่กับผลงานรายใบ — ติดที่นี่ครั้งเดียวแล้วทุกใบ
@@ -2293,8 +2310,8 @@ async function showTaxonomy() {
             /* กางดูได้เฉพาะชื่องาน เพราะรายการผูกกับงานด้วยรหัสตรง ๆ
                ส่วนหน่วยงานผูกแบบหลายต่อหลาย ต้องมีตัวกรองคนละตัว ยังไม่ได้ทำ */
             + (taxTab === "events" && r.useCount
-                ? '<button class="btn ghost sm" data-open="' + r.id + '">'
-                  + (taxOpen === r.id ? "ซ่อน" : "ดูรายการ") + "</button> " : "")
+                ? '<button class="btn ' + (taxOpen === r.id ? "" : "ghost ") + 'sm" data-open="'
+                  + r.id + '">' + (taxOpen === r.id ? "ซ่อน" : "ดูรายการ") + "</button> " : "")
             + '<button class="btn ghost sm" data-save="' + r.id + '">บันทึก</button> '
             + '<button class="btn ghost sm" data-del="' + r.id + '">ลบ</button></td></tr>'
             + (taxOpen === r.id
@@ -2399,7 +2416,10 @@ async function paintTaxSub(eventId) {
      *
      * เจ้าของกับวันที่โชว์ไว้เฉย ๆ เป็นตัวบอกว่าแถวไหนคือใบไหน แก้ที่หน้ารายงาน
      */
-    box.innerHTML = '<div class="taxrows">' + rows.map((r) =>
+    box.innerHTML =
+      '<p class="muted" style="margin:0 0 8px">' + rows.length
+      + ' รายการใต้งานนี้ · แก้ชื่อแล้วทุกใบที่ชื่อเดิมตรงกันเปลี่ยนตาม</p>'
+      + '<div class="taxrows">' + rows.map((r) =>
       '<div class="taxrow">'
       + '<input class="taxtitle" data-rec="' + esc(r.id) + '" data-was="' + esc(r.title)
       + '" value="' + esc(r.title) + '">'

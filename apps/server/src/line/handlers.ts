@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 
-import { findSavedRecordByImage, thaiDate } from "../db/records.js";
+import { fiscalYear, findSavedRecordByImage, thaiDate } from "../db/records.js";
 import { addTaskEvent, addTaskFile, createTask } from "../db/repo.js";
 import { deactivateLineAccount, findLinkedStaff } from "../db/staff.js";
 import { getTemplate, type TemplateKey } from "../db/templates.js";
 import { reportLineActivity } from "../discord/notify.js";
 import { enqueueTask } from "../queue/index.js";
 import { guessMimeType, storeTaskFile } from "../storage/files.js";
+import { categoryFolderLinks } from "../integrations/drive/folders.js";
 import { getLineClient } from "./client.js";
 import { handleTeacherText } from "./commands.js";
 import { askName, handleEnrollmentMessage } from "./enrollment.js";
@@ -125,9 +126,33 @@ async function handleOne(
 const MENU_TEMPLATES: Record<MenuActionId, TemplateKey> = {
   activity_report: "menu_activity_report",
   review_records: "menu_review_records",
+  gallery: "menu_gallery",
   leave_check: "menu_leave_check",
   hr_forms: "menu_hr_forms",
 };
+
+/**
+ * ปุ่มคลังภาพตอบด้วยลิงก์โฟลเดอร์จริง ไม่ใช่ข้อความตายตัว
+ *
+ * โฟลเดอร์เกิดใหม่ทุกปีงบ ถ้าเขียนลิงก์ไว้ในเทมเพลตก็ต้องมาแก้ทุกวันที่ ๑ ตุลาคม
+ * ซึ่งจะลืมแน่นอน แล้วครูจะกดไปเจอโฟลเดอร์ปีที่แล้วโดยไม่มีอะไรบอก
+ *
+ * ตั้งค่า Drive ไม่ครบก็ถอยไปใช้เทมเพลตตามปกติ ไม่ใช่ตอบเงียบ
+ */
+async function galleryText(): Promise<string> {
+  const year = fiscalYear(new Date().toISOString().slice(0, 10));
+  const links = await categoryFolderLinks(year).catch((error: unknown) => {
+    console.error("[line] ขอลิงก์โฟลเดอร์คลังภาพไม่สำเร็จ:", error);
+    return [];
+  });
+
+  if (links.length === 0) return getTemplate("menu_gallery");
+
+  return (
+    `คลังภาพปีงบประมาณ ${year + 543} ครับ\n\n` +
+    links.map((link) => `${link.label}\n${link.url}`).join("\n\n")
+  );
+}
 
 /**
  * ครูกดปุ่มบนเมนูลัดใต้แชท
@@ -155,9 +180,11 @@ async function handlePostback(
 
   // ยังไม่ผูกบัญชี = ยังไม่รู้ว่าใครกด ต้องผูกก่อนเหมือนทางอื่นทุกทาง
   const linked = await findLinkedStaff(userId);
-  const text = linked
-    ? await getTemplate(MENU_TEMPLATES[action])
-    : await askName();
+  const text = !linked
+    ? await askName()
+    : action === "gallery"
+      ? await galleryText()
+      : await getTemplate(MENU_TEMPLATES[action]);
 
   await deps.reply(event.replyToken, [{ type: "text", text }]);
 }

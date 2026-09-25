@@ -1,6 +1,6 @@
 import { extname } from "node:path";
 
-import { recordTypeInfo } from "../../db/record-types.js";
+import { RECORD_TYPES, recordTypeInfo } from "../../db/record-types.js";
 import { config } from "../../config.js";
 import { sanitizeFilename } from "../../storage/files.js";
 import { normalizeForDrive } from "../../storage/images.js";
@@ -232,4 +232,33 @@ export async function moveRecordImagesToFolder(args: {
     if (await client.moveFile(id, staffFolder)) moved++;
   }
   return moved;
+}
+
+/**
+ * ลิงก์โฟลเดอร์ของแต่ละหมวดในปีงบหนึ่ง — ใช้กับปุ่ม "ดูคลังภาพ" บนเมนูลัด
+ *
+ * ประกอบสดตอนกด ไม่เก็บ id ไว้ใน .env เพราะโฟลเดอร์เกิดใหม่ทุกปีงบ
+ * ถ้าฝังไว้ก็ต้องมาแก้ทุกวันที่ ๑ ตุลาคม ซึ่งจะลืมแน่นอน
+ *
+ * ensureFolder สร้างให้ถ้ายังไม่มี — ปีงบที่ยังไม่มีใบเข้ามาเลยจะได้โฟลเดอร์ว่าง
+ * ซึ่งถูกต้องกว่าการตอบว่าไม่มีอะไร และมันจะถูกใช้อยู่ดีเมื่อมีใบแรกเข้ามา
+ */
+export async function categoryFolderLinks(
+  fiscalYear: number,
+): Promise<{ label: string; url: string }[]> {
+  const client = getDriveClient();
+  const rootId = config.googleDrive.folderId;
+  if (!client || !rootId) return [];
+
+  const yearFolder = await client.ensureFolder(rootId, fiscalYearFolderName(fiscalYear));
+
+  const links: { label: string; url: string }[] = [];
+  for (const type of RECORD_TYPES) {
+    const id = await client.ensureFolder(yearFolder, type.folder);
+    links.push({
+      label: type.short,
+      url: `https://drive.google.com/drive/folders/${id}`,
+    });
+  }
+  return links;
 }
