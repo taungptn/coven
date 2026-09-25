@@ -139,17 +139,23 @@ const MENU_TEMPLATES: Record<MenuActionId, TemplateKey> = {
  *
  * ตั้งค่า Drive ไม่ครบก็ถอยไปใช้เทมเพลตตามปกติ ไม่ใช่ตอบเงียบ
  */
-async function galleryMessage(): Promise<LineOutgoingMessage> {
+async function galleryMessages(): Promise<LineOutgoingMessage[]> {
   /**
    * ไม่ถาม Drive ตอนกด — id ของโฟลเดอร์ตายตัว อ่านจากฐานข้อมูลพอ
    * (เดิมค้นจากชื่อทุกครั้งที่บูตใหม่ ๖ วินาที ตกใส่ครูคนที่กดพอดีช่วงนั้น)
    */
   const url = await galleryFolderUrl();
   if (!url) {
-    return { type: "text", text: await getTemplate("menu_gallery") };
+    return [{ type: "text", text: await getTemplate("menu_gallery") }];
   }
 
-  return {
+  /**
+   * ส่งสองข้อความ: การ์ดให้กดบนมือถือ และลิงก์ล้วนไว้คัดลอกไปเปิดบนคอม
+   *
+   * ปุ่มในการ์ดกดได้เฉพาะในแอป LINE ครูที่อยากทำงานบนคอมจึงต้องได้ url
+   * เป็นตัวหนังสือด้วย ไม่งั้นต้องพิมพ์ตามจากจอมือถือซึ่งเป็นไปไม่ได้
+   */
+  return [{
     type: "flex",
     // ครูเห็นบรรทัดนี้ในรายการแชทและในการแจ้งเตือน ต้องบอกได้ว่าคืออะไร
     altText: "คลังภาพเกียรติบัตรและรางวัล",
@@ -188,7 +194,11 @@ async function galleryMessage(): Promise<LineOutgoingMessage> {
         ],
       },
     },
-  };
+  },
+  {
+    type: "text",
+    text: "เปิดบนคอมพิวเตอร์ได้ที่ลิงก์นี้ครับ\n" + url,
+  }];
 }
 
 /**
@@ -217,13 +227,13 @@ async function handlePostback(
 
   // ยังไม่ผูกบัญชี = ยังไม่รู้ว่าใครกด ต้องผูกก่อนเหมือนทางอื่นทุกทาง
   const linked = await findLinkedStaff(userId);
-  const message: LineOutgoingMessage = !linked
-    ? { type: "text", text: await askName() }
+  const messages: LineOutgoingMessage[] = !linked
+    ? [{ type: "text", text: await askName() }]
     : action === "gallery"
-      ? await galleryMessage()
-      : { type: "text", text: await getTemplate(MENU_TEMPLATES[action]) };
+      ? await galleryMessages()
+      : [{ type: "text", text: await getTemplate(MENU_TEMPLATES[action]) }];
 
-  await deps.reply(event.replyToken, [message]);
+  await deps.reply(event.replyToken, messages);
 }
 
 async function handleMessage(
