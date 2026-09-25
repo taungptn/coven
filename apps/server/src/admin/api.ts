@@ -58,6 +58,7 @@ import {
   listEvents,
   listKindsWithUse,
   listOrganizers,
+  listOrphanRecords,
   listTags,
   renameEvent,
   renameKind,
@@ -737,13 +738,32 @@ export async function registerAdminApi(app: FastifyInstance): Promise<void> {
 
   app.get("/api/admin/taxonomy", async (request, reply) => {
     if (!requireAdmin(request, reply)) return reply;
-    const [kinds, orgs, evts, tagList] = await Promise.all([
+
+    const query = z
+      .object({ q: z.string().max(200).optional() })
+      .safeParse(request.query ?? {});
+    const search = query.success ? query.data.q : undefined;
+
+    const [kinds, orgs, evts, tagList, orphanRecords] = await Promise.all([
       listKindsWithUse(),
       listOrganizers(),
       listEvents(),
       listTags(),
+      /**
+       * รายการที่ไม่มีงานครอบ — แสดงต่อท้ายรายชื่องานในแท็บเดียวกัน
+       * ชื่อของมันสะกดผิดได้เหมือนกัน แต่เดิมไม่มีที่ไหนให้แก้เลย
+       * นอกจากเปิดทีละใบในหน้ารายงาน
+       */
+      listOrphanRecords({ search, limit: 100 }),
     ]);
-    return reply.send({ kinds, organizers: orgs, events: evts, tags: tagList });
+
+    return reply.send({
+      kinds,
+      organizers: orgs,
+      events: evts,
+      tags: tagList,
+      orphanRecords,
+    });
   });
 
   app.post("/api/admin/kinds", async (request, reply) => {

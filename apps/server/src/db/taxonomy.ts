@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 
 import { db } from "./client.js";
 import {
@@ -8,6 +8,7 @@ import {
   recordKinds,
   recordOrganizers,
   recordTags,
+  staff,
   tags,
   teacherRecords,
 } from "./schema.js";
@@ -535,4 +536,56 @@ export async function deleteTag(id: number): Promise<DeleteResult> {
   // จึงลบได้แม้ยังมีงานติดอยู่ ต่างจากชนิดกิจกรรมที่ผลงานขาดไม่ได้
   await db.delete(tags).where(eq(tags.id, id));
   return { ok: true };
+}
+
+export interface OrphanRecord {
+  id: string;
+  title: string;
+  ownerName: string;
+  startDate: string;
+  endDate: string | null;
+  dateText: string | null;
+  tags: string[];
+}
+
+/**
+ * รายการที่ไม่ได้อยู่ใต้งานใด — แสดงต่อท้ายรายชื่องานในหน้าจัดหมวดหมู่
+ *
+ * ใบส่วนใหญ่ไม่มีงานครอบ (งานใหญ่มีเฉพาะงานแข่งขัน) การอบรมหลักสูตรเดียวจบ
+ * จึงไม่มีงานให้สังกัด — แต่ชื่อของมันก็สะกดผิดได้เหมือนกัน และเดิมไม่มีที่ไหน
+ * ให้แก้เลยนอกจากเปิดทีละใบในหน้ารายงาน
+ *
+ * จำกัดจำนวนเสมอ เพราะพอครบ ๔๙ คนใบพวกนี้จะเป็นหลายร้อย หน้าจะยาวจนใช้ไม่ได้
+ */
+export async function listOrphanRecords(args: {
+  search?: string;
+  limit?: number;
+}): Promise<OrphanRecord[]> {
+  const ownerFullName = sql<string>`coalesce(${staff.prefix}, '') || ${staff.firstName} || ' ' || ${staff.lastName}`;
+
+  const conditions = [isNull(teacherRecords.eventId)];
+  if (args.search?.trim()) {
+    const term = `%${args.search.trim()}%`;
+    conditions.push(
+      or(ilike(teacherRecords.title, term), ilike(ownerFullName, term))!,
+    );
+  }
+
+  const rows = await db
+    .select({
+      id: teacherRecords.id,
+      title: teacherRecords.title,
+      ownerName: ownerFullName,
+      startDate: teacherRecords.startDate,
+      endDate: teacherRecords.endDate,
+      dateText: teacherRecords.dateText,
+    })
+    .from(teacherRecords)
+    .innerJoin(staff, eq(staff.id, teacherRecords.staffId))
+    .where(and(...conditions))
+    .orderBy(desc(teacherRecords.startDate))
+    .limit(args.limit ?? 100);
+
+  const tags = await tagsForRecords(rows.map((row) => row.id));
+  return rows.map((row) => ({ ...row, tags: tags.get(row.id) ?? [] }));
 }

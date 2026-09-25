@@ -152,10 +152,20 @@ export const ADMIN_HTML = String.raw`<!doctype html>
      อันเป็นงานหลักของหน้านี้ */
   .taxtable td:first-child { width: 68%; }
   .taxtable .taxname { flex: 1 1 200px; min-width: 160px; }
+  /* ชื่อเป็นตัวหนังสือ ไม่ใช่ช่องกรอก — แก้ในหน้าต่างแทน จะได้แก้วันที่กับแท็กพร้อมกัน */
+  .taxlabel { flex: 1; min-width: 0; }
+  .taxtable .taxlabel[data-open] { cursor: pointer; }
+  .taxtable .taxlabel[data-open]:hover { color: var(--brand); }
+  .taxtagtext { color: var(--brand); font-size: 12px; white-space: nowrap; }
+  .taxmeta { font-size: 12px; color: var(--muted); margin: 2px 0 0 20px; }
+  .taxdivider td { background: #f6f1e7; font-size: 12.5px; color: var(--muted);
+    font-weight: 600; padding: 8px 12px; }
+  .taxdlg { border: 0; border-radius: 14px; padding: 20px; width: min(520px, 92vw);
+    background: var(--card); color: var(--ink); box-shadow: 0 12px 40px rgba(0,0,0,.2); }
+  .taxdlg::backdrop { background: rgba(42,37,30,.45); }
+  .taxdlg h2 { margin: 0 0 14px; font-size: 17px; }
   /* แท็กสั้น ๆ ต่อท้ายชื่อ ไม่ใช่ช่องเต็มบรรทัดข้างล่าง — มันเป็นของประกอบ
      ไม่ใช่ของหลัก และการกินทั้งบรรทัดทำให้ตารางยาวขึ้นเท่าตัวโดยไม่ได้อะไร */
-  .taxtable .taxtags { flex: 0 1 150px; min-width: 110px; font-size: 12px;
-    color: var(--brand); padding: 5px 8px; }
 
   /* แถวงานที่กางอยู่ = กล่องพ่อ — ทาสีและขีดแถบซ้ายให้เห็นว่ารายการข้างล่าง
      เป็นของแถวนี้ ไม่ใช่แถวถัดไป ซึ่งเป็นความสับสนที่เกิดทันทีเมื่อตารางยาว */
@@ -2258,17 +2268,60 @@ function editStaff(row) {
 const TAX_TABS = [
   { id: "kinds", label: "ชนิดกิจกรรม" },
   { id: "organizers", label: "หน่วยงาน" },
-  { id: "events", label: "ชื่องาน" },
+  { id: "events", label: "ชื่องาน/รายการ" },
   { id: "tags", label: "แท็ก" },
 ];
 
 let taxTab = "kinds";
 /** รหัสงานที่กางดูรายการอยู่ — ทีละงานเดียว */
 let taxOpen = null;
+/** คำค้นของแท็บชื่องาน/รายการ — รายการกำพร้ามีได้หลายร้อยใบ */
+let taxSearch = "";
 
+/** กางดูได้เฉพาะชื่องานที่มีรายการอยู่ — หน่วยงานผูกแบบหลายต่อหลาย ต้องใช้ตัวกรองคนละตัว */
+function canOpen(row) {
+  return taxTab === "events" && Boolean(row.useCount);
+}
+
+/** แท็กเป็นตัวหนังสือต่อท้ายชื่อ — แก้ในหน้าต่าง ไม่ใช่ช่องกรอกในตาราง */
+function taxTagText(tags) {
+  return (tags || []).length
+    ? ' <span class="taxtagtext">#' + (tags || []).map(esc).join(" #") + "</span>"
+    : "";
+}
+
+/** จำนวนที่อ้างถึง — แท็กติดได้ทั้งกับงานและกับผลงาน จึงต้องบอกแยก */
+function taxUse(row) {
+  if (row.eventCount === undefined) return row.useCount || 0;
+  return (row.recordCount || 0) + " ผลงาน · " + (row.eventCount || 0) + " งาน";
+}
+
+function typeLabel(id) {
+  const found = recordTypes.find((t) => t.id === id);
+  return found ? found.short || found.label : id;
+}
+
+/** โหลดบัญชีที่หน้าอื่นใช้ร่วมกันใหม่ — แก้ชื่อชนิดแล้วฟอร์มเพิ่มรายการต้องเห็นทันที */
+async function reloadLists() {
+  [kinds, allTags] = await Promise.all([api("/kinds"), api("/tags")]);
+}
+
+/**
+ * การจัดหมวดหมู่ — ชนิดกิจกรรม · หน่วยงาน · ชื่องาน/รายการ · แท็ก
+ *
+ * สี่บัญชีนี้คือของที่ใช้ร่วมกันทั้งระบบ สะกดต่างกันนิดเดียวก็กลายเป็นคนละรายการ
+ * หน้านี้จึงมีหน้าที่หลักคือ **ผสานของที่ซ้ำกัน** — แก้ชื่อให้ตรงกับที่มีอยู่แล้ว
+ * เท่ากับสั่งผสาน ระบบย้ายผลงานมารวมให้เอง
+ *
+ * แท็บ "ชื่องาน/รายการ" มีสองชั้น: งานก่อน แล้วตามด้วยรายการที่ไม่มีงานครอบ
+ * — ใบส่วนใหญ่ไม่มีงานครอบ แต่ชื่อของมันก็สะกดผิดได้เหมือนกัน
+ */
 async function showTaxonomy() {
-  const data = await api("/taxonomy");
+  const isEvents = taxTab === "events";
+  const data = await api("/taxonomy" + (isEvents && taxSearch
+    ? "?q=" + encodeURIComponent(taxSearch) : ""));
   const rows = data[taxTab] || [];
+  const orphans = isEvents ? (data.orphanRecords || []) : [];
 
   const tabs = TAX_TABS.map((t) =>
     '<button class="btn ' + (t.id === taxTab ? "" : "ghost ") + 'sm" data-tab="' + t.id + '">'
@@ -2283,47 +2336,68 @@ async function showTaxonomy() {
     : taxTab === "tags"
       ? '<input id="taxNew" placeholder="ชื่อแท็กใหม่ (ไม่ต้องใส่ #)">'
         + '<button class="btn sm" id="taxAdd">เพิ่ม</button>'
-      : '<span class="muted">หน่วยงานและชื่องานถูกสร้างเองตอนบันทึกผลงาน '
-        + "ที่นี่ใช้แก้ชื่อ ผสานตัวซ้ำ และลบตัวที่ไม่มีใครใช้</span>";
+      : isEvents
+        ? '<input id="taxQ" placeholder="ค้นชื่องาน ชื่อรายการ หรือชื่อครู" value="'
+          + esc(taxSearch) + '" style="min-width:260px">'
+          + '<button class="btn sm" id="taxFind">ค้นหา</button>'
+        : '<span class="muted">หน่วยงานถูกสร้างเองตอนบันทึกผลงาน '
+          + "ที่นี่ใช้แก้ชื่อ ผสานตัวซ้ำ และลบตัวที่ไม่มีใครใช้</span>";
+
+  /* งานกับรายการแก้ด้วยปุ่ม ส่วนบัญชีที่มีแค่ชื่อยังพิมพ์ในตารางได้เลย เร็วกว่า */
+  const eventRow = (r) =>
+    "<tr" + (taxOpen === r.id ? ' class="open"' : "") + '><td><div class="taxhead">'
+    + (canOpen(r)
+        ? '<span class="taxcaret" data-open="' + r.id + '">'
+          + (taxOpen === r.id ? "⌄" : "›") + "</span>"
+        : '<span class="taxcaret"></span>')
+    + '<span class="taxlabel"' + (canOpen(r) ? ' data-open="' + r.id + '"' : "") + ">"
+    + esc(r.name) + taxTagText(r.tags) + "</span></div></td>"
+    + "<td>" + taxUse(r) + "</td>"
+    + '<td><button class="btn ghost sm" data-edit-event="' + r.id + '">แก้ไข</button> '
+    + '<button class="btn ghost sm" data-del="' + r.id + '">ลบ</button></td></tr>'
+    + (taxOpen === r.id
+        ? '<tr class="taxsub"><td colspan="3" id="taxSub">กำลังโหลด…</td></tr>' : "");
+
+  const plainRow = (r) =>
+    '<tr><td><div class="taxhead">'
+    + '<input class="taxname" data-id="' + r.id + '" value="' + esc(r.name) + '">'
+    + (taxTab === "kinds" && r.recordType
+        ? ' <span class="pill">' + esc(typeLabel(r.recordType)) + "</span>" : "")
+    + "</div></td><td>" + taxUse(r) + "</td>"
+    + '<td><button class="btn ghost sm" data-save="' + r.id + '">บันทึก</button> '
+    + '<button class="btn ghost sm" data-del="' + r.id + '">ลบ</button></td></tr>';
+
+  const orphanRow = (r) =>
+    '<tr><td><div class="taxhead"><span class="taxcaret"></span>'
+    + '<span class="taxlabel">' + esc(r.title) + taxTagText(r.tags) + "</span></div>"
+    + '<div class="taxmeta">' + esc(r.ownerName) + " · "
+    + esc(r.dateText || dateToInput(r.startDate)) + "</div></td>"
+    + "<td></td>"
+    + '<td><button class="btn ghost sm" data-edit-record="' + r.id + '">แก้ไข</button></td></tr>';
 
   $("#main").innerHTML =
-    '<p class="muted" style="margin-top:0">แก้ชื่อให้ตรงกับรายการที่มีอยู่แล้ว = ระบบผสานให้เอง '
-    + "ย้ายผลงานทุกใบมารวมกันโดยไม่ต้องแก้ทีละรายการ<br>"
-    + "ตัวเลขหลังชื่อคือจำนวนที่อ้างถึงอยู่ ลบได้เฉพาะตัวที่ไม่มีใครใช้"
-    + (taxTab === "events"
-        ? "<br>แท็กที่ติดกับงานมีผลกับ<b>ทุกใบในงานนั้น</b> ค้นด้วย #แท็ก ในหน้ารายงานได้ทันที"
-        : "") + "</p>"
-    + '<div class="bar" style="margin-bottom:12px">' + tabs + "</div>"
+    '<div class="bar" style="margin-bottom:12px">' + tabs + "</div>"
     + '<div class="bar" style="margin-bottom:14px">' + adder + '<span class="muted" id="taxMsg"></span></div>'
-    + (rows.length === 0
+    + (rows.length === 0 && orphans.length === 0
         ? '<p class="muted">ยังไม่มีรายการในบัญชีนี้</p>'
-        : '<div class="wrap"><table class="taxtable"><thead><tr><th>ชื่อ</th><th>ใช้อยู่</th><th></th></tr></thead><tbody>' + rows.map((r) =>
-            "<tr" + (taxOpen === r.id ? ' class="open"' : "") + '><td><div class="taxhead">'
-            + (canOpen(r)
-                ? '<span class="taxcaret" data-open="' + r.id + '">'
-                  + (taxOpen === r.id ? "⌄" : "›") + "</span>" : "")
-            + '<input class="taxname' + (canOpen(r) ? " clickable" : "")
-              + '" data-id="' + r.id + '"'
-              + (canOpen(r) ? ' data-peek="' + r.id + '"' : "")
-              + ' value="' + esc(r.name) + '">'
-            + (taxTab === "events"
-                ? '<input class="taxtags" data-id="' + r.id + '" value="'
-                  + esc((r.tags || []).map((t) => "#" + t).join(" "))
-                  + '" placeholder="#แท็ก">' : "")
-            + "</div>"
-            + (taxTab === "kinds" && r.recordType
-                ? ' <span class="pill">' + esc(typeLabel(r.recordType)) + "</span>" : "")
-            + "</td>"
-            + "<td>" + taxUse(r) + "</td>"
-            + "<td>"
-            + '<button class="btn ghost sm" data-save="' + r.id + '">บันทึก</button> '
-            + '<button class="btn ghost sm" data-del="' + r.id + '">ลบ</button></td></tr>'
-            + (taxOpen === r.id
-                ? '<tr class="taxsub"><td colspan="3" id="taxSub">กำลังโหลด…</td></tr>' : "")).join("")
+        : '<div class="wrap"><table class="taxtable"><thead><tr><th>ชื่อ</th><th>ใช้อยู่</th><th></th></tr></thead><tbody>'
+          + rows.map(isEvents ? eventRow : plainRow).join("")
+          + (orphans.length > 0
+              ? '<tr class="taxdivider"><td colspan="3">รายการที่ไม่ได้อยู่ใต้งานใด ('
+                + orphans.length + (orphans.length >= 100 ? "+ — ใช้ช่องค้นหาเพื่อจำกัดให้แคบลง" : "")
+                + ")</td></tr>" + orphans.map(orphanRow).join("")
+              : "")
           + "</tbody></table></div>");
 
   for (const b of document.querySelectorAll("[data-tab]"))
     b.onclick = () => { taxTab = b.dataset.tab; taxOpen = null; showTaxonomy(); };
+
+  const find = $("#taxFind");
+  if (find) {
+    const run = () => { taxSearch = $("#taxQ").value.trim(); taxOpen = null; showTaxonomy(); };
+    find.onclick = run;
+    $("#taxQ").onkeydown = (e) => { if (e.key === "Enter") run(); };
+  }
 
   for (const b of document.querySelectorAll("[data-open]"))
     b.onclick = () => {
@@ -2331,25 +2405,11 @@ async function showTaxonomy() {
       showTaxonomy();
     };
 
-  /**
-   * กดที่ชื่องานแล้วกางเลย ไม่ต้องหาปุ่ม
-   *
-   * เปิดอย่างเดียว ไม่สลับปิด — ไม่งั้นคลิกเพื่อวางเคอร์เซอร์กลางชื่อตอนกำลัง
-   * แก้คำผิดจะพับรายการทิ้งไปเฉย ๆ ปิดใช้ลูกศรข้างหน้าแทน
-   */
-  for (const b of document.querySelectorAll("[data-peek]"))
-    b.onfocus = () => {
-      const id = Number(b.dataset.peek);
-      if (taxOpen === id) return;
-      taxOpen = id;
-      showTaxonomy();
-      // วาดใหม่แล้วช่องเดิมหายไป ต้องคืนโฟกัสให้ช่องที่เพิ่งวาด
-      const again = document.querySelector('.taxname[data-id="' + id + '"]');
-      if (again) again.focus();
-    };
+  for (const b of document.querySelectorAll("[data-edit-event]"))
+    b.onclick = () => taxEdit("events", rows.find((r) => String(r.id) === b.dataset.editEvent));
 
-  // โหลดรายการใต้งานที่กางอยู่ หลังวาดตารางเสร็จแล้ว ไม่ให้ตารางรอ
-  if (taxOpen !== null && taxTab === "events") void paintTaxSub(taxOpen);
+  for (const b of document.querySelectorAll("[data-edit-record]"))
+    b.onclick = () => taxEdit("record", orphans.find((r) => r.id === b.dataset.editRecord));
 
   const add = $("#taxAdd");
   if (add) add.onclick = async () => {
@@ -2372,23 +2432,9 @@ async function showTaxonomy() {
       const id = b.dataset.save;
       const name = document.querySelector('.taxname[data-id="' + id + '"]').value.trim();
       if (!name) return;
-      const body = { name };
-
-      /**
-       * ส่งแท็กไปด้วยเฉพาะแท็บชื่องาน — บัญชีอื่นไม่มีแท็ก ส่งไปก็ถูกเมิน
-       * รับได้ทั้งมี # และไม่มี เพราะในฐานข้อมูลเก็บโดยไม่มี # นำหน้า
-       */
-      const tagField = document.querySelector('.taxtags[data-id="' + id + '"]');
-      if (tagField) {
-        body.tags = tagField.value.split(/[\s,]+/)
-          .map((t) => t.replace(/^#+/, "").trim())
-          .filter(Boolean)
-          .slice(0, 20);
-      }
-
       try {
         const res = await api("/taxonomy/" + taxTab + "/" + id,
-          { method: "PATCH", body: JSON.stringify(body) });
+          { method: "PATCH", body: JSON.stringify({ name }) });
         /* ผสานคือผลลัพธ์ที่ตั้งใจ ไม่ใช่ความผิดพลาด — บอกให้ชัดว่าย้ายไปกี่รายการ */
         $("#taxMsg").textContent = res.merged
           ? "ผสานเข้ากับรายการที่มีชื่อนี้อยู่แล้ว ย้ายมา " + (res.moved || 0) + " รายการ"
@@ -2400,20 +2446,92 @@ async function showTaxonomy() {
 
   for (const b of document.querySelectorAll("[data-del]"))
     b.onclick = async () => {
-      const id = b.dataset.del;
-      const name = document.querySelector('.taxname[data-id="' + id + '"]').value;
-      if (!confirm('ลบ "' + name + '" ทิ้งใช่ไหม')) return;
+      const row = rows.find((r) => String(r.id) === b.dataset.del);
+      if (!confirm('ลบ "' + (row ? row.name : "") + '" ทิ้งใช่ไหม')) return;
       try {
-        await api("/taxonomy/" + taxTab + "/" + id, { method: "DELETE" });
+        await api("/taxonomy/" + taxTab + "/" + b.dataset.del, { method: "DELETE" });
         await reloadLists();
         showTaxonomy();
       } catch (err) { $("#taxMsg").textContent = err.message; }
     };
+
+  if (taxOpen !== null && isEvents) void paintTaxSub(taxOpen);
 }
 
-/** กางดูได้เฉพาะชื่องานที่มีรายการอยู่ — หน่วยงานผูกแบบหลายต่อหลาย ต้องใช้ตัวกรองคนละตัว */
-function canOpen(row) {
-  return taxTab === "events" && Boolean(row.useCount);
+/**
+ * หน้าต่างแก้ไข — ใช้ทั้งงานและรายการ
+ *
+ * แก้ในบรรทัดได้เฉพาะชื่อ แต่รายการต้องแก้วันที่ได้ด้วย และแท็กก็ยาวเกินกว่าจะ
+ * ยัดลงตารางโดยไม่ทำให้อ่านชื่อไม่ออก — รวมมาไว้ที่เดียวจึงเห็นครบและแก้ได้ครบ
+ *
+ * **งานไม่มีวันที่** เพราะตาราง events มีแค่ id กับ name ตามที่ออกแบบไว้แต่แรก
+ * วันที่เป็นของรายการแต่ละใบ ไม่ใช่ของงาน
+ */
+function taxEdit(kind, row) {
+  if (!row) return;
+  const isRecord = kind === "record";
+
+  const dlg = document.createElement("dialog");
+  dlg.className = "taxdlg";
+  dlg.innerHTML =
+    "<h2>" + (isRecord ? "แก้ไขรายการ" : "แก้ไขชื่องาน") + "</h2>"
+    + '<div class="field"><label>ชื่อ</label>'
+    + '<input id="tdName" value="' + esc(isRecord ? row.title : row.name) + '"></div>'
+    + (isRecord
+        ? '<div class="row2"><div class="field"><label>วันที่เริ่ม</label>'
+          + '<input id="tdStart" placeholder="วว/ดด/ปปปป" value="'
+          + esc(dateToInput(row.startDate)) + '"></div>'
+          + '<div class="field"><label>ถึงวันที่ (ไม่บังคับ)</label>'
+          + '<input id="tdEnd" placeholder="เว้นว่างได้" value="'
+          + esc(dateToInput(row.endDate)) + '"></div></div>'
+          + '<p class="muted" style="margin:-6px 0 12px;font-size:12px">'
+          + "พิมพ์ได้ทั้ง พ.ศ. และ ค.ศ. เช่น 24/07/2569 หรือ 2026-07-24</p>"
+        : "")
+    + '<div class="field"><label>แท็ก</label>'
+    + '<input id="tdTags" value="' + esc((row.tags || []).map((t) => "#" + t).join(" "))
+    + '" placeholder="#แท็ก คั่นด้วยเว้นวรรค"></div>'
+    + (isRecord
+        ? '<p class="muted" style="margin:0 0 10px;font-size:12px">แก้แล้วมีผลกับใบนี้ใบเดียว</p>'
+        : '<p class="muted" style="margin:0 0 10px;font-size:12px">'
+          + "ตั้งชื่อให้ตรงกับงานที่มีอยู่แล้ว = ผสานสองงานเข้าด้วยกัน</p>")
+    + '<div class="err" id="tdErr"></div>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end">'
+    + '<button type="button" class="btn ghost" id="tdCancel">ยกเลิก</button>'
+    + '<button type="button" class="btn" id="tdSave">บันทึก</button></div>';
+
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  const close = () => { dlg.close(); dlg.remove(); };
+  $("#tdCancel").onclick = close;
+
+  $("#tdSave").onclick = async () => {
+    const name = $("#tdName").value.trim();
+    if (!name) { $("#tdErr").textContent = "ชื่อต้องไม่ว่าง"; return; }
+    const tags = $("#tdTags").value.split(/[\s,]+/)
+      .map((t) => t.replace(/^#+/, "").trim()).filter(Boolean).slice(0, 20);
+
+    const done = busy($("#tdSave"));
+    try {
+      if (isRecord) {
+        const start = parseDateInput($("#tdStart").value);
+        const end = parseDateInput($("#tdEnd").value);
+        if (start === null || start === "") { done(); $("#tdErr").textContent = "วันที่เริ่มไม่ถูกต้อง"; return; }
+        if (end === null) { done(); $("#tdErr").textContent = "ถึงวันที่ไม่ถูกต้อง — เว้นว่างได้"; return; }
+        await api("/records/" + row.id, { method: "PATCH",
+          body: JSON.stringify({ title: name, startDate: start, endDate: end || null, tags }) });
+        $("#taxMsg").textContent = "บันทึกแล้ว";
+      } else {
+        const res = await api("/taxonomy/events/" + row.id, { method: "PATCH",
+          body: JSON.stringify({ name, tags }) });
+        $("#taxMsg").textContent = res.merged
+          ? "ผสานเข้ากับงานที่มีชื่อนี้อยู่แล้ว ย้ายมา " + (res.moved || 0) + " รายการ"
+          : "บันทึกแล้ว";
+      }
+      close();
+      await reloadLists();
+      showTaxonomy();
+    } catch (err) { done(); $("#tdErr").textContent = err.message; }
+  };
 }
 
 /**
@@ -2432,73 +2550,17 @@ async function paintTaxSub(eventId) {
       return;
     }
 
-    /**
-     * ชื่อรายการแก้ได้ตรงนี้เลย
-     *
-     * งานใหญ่งานเดียวมีรายการนับสิบ และชื่อที่โมเดลอ่านมามักเพี้ยนกันคนละแบบ
-     * ("การแข่งขันพูดภาษาจีน" กับ "แข่งขันพูดภาษาจีน") การไล่แก้ทีละใบผ่าน
-     * หน้ารายงานต้องเปิดปิดหน้าต่างทีละอัน ซึ่งเป็นงานที่คนเลิกทำกลางคัน
-     * เห็นทั้งงานพร้อมกันแล้วแก้ให้ตรงกันทีเดียวคือจุดประสงค์ของหน้านี้
-     *
-     * เจ้าของกับวันที่โชว์ไว้เฉย ๆ เป็นตัวบอกว่าแถวไหนคือใบไหน แก้ที่หน้ารายงาน
-     */
-    box.innerHTML =
-      '<p class="muted" style="margin:0 0 8px">' + rows.length
-      + ' รายการใต้งานนี้ · แก้ชื่อแล้วทุกใบที่ชื่อเดิมตรงกันเปลี่ยนตาม</p>'
-      + '<div class="taxrows">' + rows.map((r) =>
+    box.innerHTML = '<div class="taxrows">' + rows.map((r) =>
       '<div class="taxrow">'
-      + '<input class="taxtitle" data-rec="' + esc(r.id) + '" data-was="' + esc(r.title)
-      + '" value="' + esc(r.title) + '">'
-      + '<button class="btn ghost sm" data-rsave="' + esc(r.id) + '">บันทึก</button>'
-      + '<span class="muted">' + esc(r.ownerName) + " · " + esc(r.dateText || r.startDate)
-      + "</span></div>").join("") + "</div>";
+      + '<span class="taxlabel" style="flex:1">' + esc(r.title) + taxTagText(r.tags) + "</span>"
+      + '<span class="muted">' + esc(r.ownerName) + " · "
+      + esc(r.dateText || dateToInput(r.startDate)) + "</span>"
+      + '<button class="btn ghost sm" data-sub-edit="' + esc(r.id) + '">แก้ไข</button>'
+      + "</div>").join("") + "</div>";
 
-    for (const b of box.querySelectorAll("[data-rsave]"))
-      b.onclick = async () => {
-        const id = b.dataset.rsave;
-        const field = box.querySelector('.taxtitle[data-rec="' + id + '"]');
-        const title = field.value.trim();
-        const was = field.dataset.was;
-        if (!title || title === was) return;
-        const done = busy(b);
-        try {
-          /**
-           * แก้ชื่อเดียวแล้วทุกใบในงานนี้ที่ชื่อเดิมตรงกันตามไปด้วย
-           *
-           * ครูหลายสิบคนได้ใบจากรายการเดียวกัน ไล่แก้ทีละใบคืองานที่คนเลิกทำ
-           * กลางคัน — ฝั่งเซิร์ฟเวอร์จำกัดไว้ในงานนี้งานเดียว ไม่ลามข้ามงาน
-           */
-          const res = await api("/events/" + taxOpen + "/record-titles",
-            { method: "PATCH", body: JSON.stringify({ from: was, to: title }) });
-          done();
-          /* บอกให้ครบว่าเกิดอะไรขึ้นบ้าง — การยุบใบซ้ำเป็นการลบ ต้องไม่เงียบ */
-          const parts = [];
-          if (res.changed > 1) parts.push("แก้ชื่อให้ " + res.changed + " รายการที่ชื่อเดิมตรงกัน");
-          if (res.merged > 0) parts.push("ยุบใบซ้ำของครูคนเดิม " + res.merged + " ใบ");
-          $("#taxMsg").textContent = parts.join(" · ") || "บันทึกแล้ว";
-          await paintTaxSub(taxOpen);
-        } catch (err) {
-          done();
-          $("#taxMsg").textContent = err.message;
-        }
-      };
+    for (const b of box.querySelectorAll("[data-sub-edit]"))
+      b.onclick = () => taxEdit("record", rows.find((r) => r.id === b.dataset.subEdit));
   } catch (err) { box.textContent = err.message; }
-}
-
-/** จำนวนที่อ้างถึง — แท็กติดได้ทั้งกับงานและกับผลงาน จึงต้องบอกแยก */
-function taxUse(row) {
-  if (row.eventCount === undefined) return row.useCount || 0;
-  return (row.recordCount || 0) + " ผลงาน · " + (row.eventCount || 0) + " งาน";
-}
-
-function typeLabel(id) {
-  const found = recordTypes.find((t) => t.id === id);
-  return found ? found.short || found.label : id;
-}
-
-/** โหลดบัญชีที่หน้าอื่นใช้ร่วมกันใหม่ — แก้ชื่อชนิดแล้วฟอร์มเพิ่มรายการต้องเห็นทันที */
-async function reloadLists() {
-  [kinds, allTags] = await Promise.all([api("/kinds"), api("/tags")]);
 }
 
 async function showTemplates() {
