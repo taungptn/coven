@@ -152,6 +152,32 @@ export async function registerTeacherApi(app: FastifyInstance): Promise<void> {
    *
    * นี่คือจุดเดียวที่ระบบเชื่อว่า "คนที่เปิดหน้านี้คือใคร" ทุกอย่างหลังจากนี้อ่านจากคุกกี้
    */
+  /**
+   * หน้าเว็บรายงานว่าเปิดไม่สำเร็จ — ไม่ต้องมีเซสชัน โดยตั้งใจ
+   *
+   * ความพังที่หายากที่สุดคือความพังก่อนถึงเซิร์ฟเวอร์: LIFF เปิดไม่ขึ้น
+   * ขอ ID token ไม่ได้ หรือ LINE ปฏิเสธการล็อกอิน — ทั้งหมดนี้จบที่หน้าจอครู
+   * โดยฝั่งเราไม่เห็นอะไรเลยแม้แต่บรรทัดเดียว ต้องรอให้ครูมาเล่าให้ฟัง
+   * ซึ่งบางทีก็ติดต่อไม่ได้
+   *
+   * ไม่ต้องยืนยันตัวตนเพราะจุดที่พังคือ "ยังยืนยันตัวตนไม่ได้" นั่นเอง
+   * จำกัดความยาวไว้แทน และไม่สะท้อนอะไรกลับไป
+   */
+  app.post("/api/me/boot-error", async (request, reply) => {
+    const parsed = z
+      .object({
+        stage: z.string().max(40),
+        message: z.string().max(300),
+      })
+      .safeParse(request.body ?? {});
+    if (!parsed.success) return reply.send({ ok: true });
+
+    console.warn(
+      `[teacher] หน้าครูเปิดไม่สำเร็จ · ขั้น ${parsed.data.stage} · ${parsed.data.message}`,
+    );
+    return reply.send({ ok: true });
+  });
+
   app.post("/api/me/session", async (request, reply) => {
     const parsed = z
       .object({ idToken: z.string().min(1) })

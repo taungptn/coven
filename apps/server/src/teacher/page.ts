@@ -690,17 +690,39 @@ function attachSuggest(input, field, onPick) {
 }
 
 /* ── เปิดหน้า ─────────────────────────────────── */
+/**
+ * บอกเซิร์ฟเวอร์ว่าเปิดหน้าไม่สำเร็จที่ขั้นไหน
+ *
+ * ครูที่เปิดไม่ได้เห็นแค่ข้อความบนจอ ถ้าติดต่อเขาไม่ได้ก็ไล่สาเหตุไม่ได้เลย
+ * ส่งแบบไม่รอผล และห้ามให้การส่งล้มเหลวกลบข้อความจริงที่ครูควรเห็น
+ */
+function reportBootError(stage, message) {
+  try {
+    void fetch("/api/me/boot-error", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ stage: stage, message: String(message).slice(0, 300) })
+    }).catch(function () {});
+  } catch (err) { /* ไม่มีอะไรให้ทำต่อ */ }
+}
+
 async function boot() {
+  var stage = "เริ่มต้น";
   try {
     /* ตั้ง TEACHER_DEV_STAFF_ID ไว้ = ตั้งใจเปิดบนเครื่องตัวเอง ใช้ทางนี้ก่อนเสมอ
        ไม่งั้นพอ .env มี LIFF_ID แล้วหน้าจะพยายามเด้งไป LINE Login ทั้งที่เปิดจาก localhost */
     if (DEV_LOGIN) {
+      stage = "เข้าแบบ dev";
       await api("/session/dev", { method: "POST" });
     } else if (LIFF_ID) {
+      stage = "liff.init";
       await liff.init({ liffId: LIFF_ID });
       if (!liff.isLoggedIn()) { liff.login(); return; }
+      stage = "ขอ ID token";
       var idToken = liff.getIDToken();
       if (!idToken) throw new Error("ขอ ID token จาก LINE ไม่ได้ ลองปิดหน้านี้แล้วเปิดใหม่ครับ");
+      stage = "แลกเซสชัน";
       await api("/session", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -710,6 +732,7 @@ async function boot() {
       throw new Error("ยังไม่ได้ตั้งค่า LIFF — เปิดหน้านี้ได้จากในแอป LINE เท่านั้น");
     }
 
+    stage = "โหลดข้อมูลตัวเอง";
     state.me = await api("");
     state.year = state.me.currentYear;
 
@@ -729,6 +752,7 @@ async function boot() {
 
     await showList();
   } catch (err) {
+    reportBootError(stage, err && err.message ? err.message : err);
     fatal(err.message);
   }
 }
