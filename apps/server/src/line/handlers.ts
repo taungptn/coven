@@ -150,15 +150,13 @@ async function galleryMessages(): Promise<LineOutgoingMessage[]> {
   }
 
   /**
-   * ส่งสองข้อความ: การ์ดให้กดบนมือถือ และลิงก์ล้วนไว้คัดลอกไปเปิดบนคอม
-   *
-   * ปุ่มในการ์ดกดได้เฉพาะในแอป LINE ครูที่อยากทำงานบนคอมจึงต้องได้ url
-   * เป็นตัวหนังสือด้วย ไม่งั้นต้องพิมพ์ตามจากจอมือถือซึ่งเป็นไปไม่ได้
+   * การ์ดใบเดียวพอ — LINE บนคอมแสดง Flex และกดปุ่มได้เหมือนกัน
+   * ไม่ต้องส่ง url เป็นตัวหนังสือตามมาอีกข้อความให้รกแชท
    */
   return [{
     type: "flex",
     // ครูเห็นบรรทัดนี้ในรายการแชทและในการแจ้งเตือน ต้องบอกได้ว่าคืออะไร
-    altText: "คลังภาพเกียรติบัตรและรางวัล",
+    altText: "ทางเข้าไดรฟ์คลังเก็บเกียรติบัตร・รางวัล",
     contents: {
       type: "bubble",
       header: {
@@ -167,7 +165,14 @@ async function galleryMessages(): Promise<LineOutgoingMessage[]> {
         paddingAll: "16px",
         backgroundColor: "#C9600F",
         contents: [
-          { type: "text", text: "คลังภาพเกียรติบัตร", color: "#FFFFFF", weight: "bold", size: "lg" },
+          {
+            type: "text",
+            text: "ทางเข้าไดรฟ์คลังเก็บเกียรติบัตร・รางวัล",
+            color: "#FFFFFF",
+            weight: "bold",
+            size: "md",
+            wrap: true,
+          },
           { type: "text", text: "ทุกปีงบประมาณ", color: "#FFE9D5", size: "sm", margin: "xs" },
         ],
       },
@@ -194,10 +199,6 @@ async function galleryMessages(): Promise<LineOutgoingMessage[]> {
         ],
       },
     },
-  },
-  {
-    type: "text",
-    text: "เปิดบนคอมพิวเตอร์ได้ที่ลิงก์นี้ครับ\n" + url,
   }];
 }
 
