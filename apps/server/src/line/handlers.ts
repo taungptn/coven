@@ -141,7 +141,7 @@ const MENU_TEMPLATES: Record<MenuActionId, TemplateKey> = {
  */
 async function galleryMessage(): Promise<LineOutgoingMessage> {
   /**
-   * ไม่ถาม Drive ตอนกด — id ของโฟลเดอร์ตายตัว อ่านจากฐานข้อมูลพอ
+   * ไม่ถาม Drive ตอนกด — id ของโฟลเดอร์ตายตัว อ่านจาก .env หรือฐานข้อมูลพอ
    * (เดิมค้นจากชื่อทุกครั้งที่บูตใหม่ ๖ วินาที ตกใส่ครูคนที่กดพอดีช่วงนั้น)
    */
   const url = await galleryFolderUrl();
@@ -152,7 +152,7 @@ async function galleryMessage(): Promise<LineOutgoingMessage> {
   return {
     type: "flex",
     // ครูเห็นบรรทัดนี้ในรายการแชทและในการแจ้งเตือน ต้องบอกได้ว่าคืออะไร
-    altText: "คลังภาพเกียรติบัตรและรางวัล",
+    altText: "คลังภาพเกียรติบัตร",
     contents: {
       type: "bubble",
       header: {
@@ -161,19 +161,31 @@ async function galleryMessage(): Promise<LineOutgoingMessage> {
         paddingAll: "16px",
         backgroundColor: "#C9600F",
         contents: [
-          { type: "text", text: "คลังภาพเกียรติบัตร", color: "#FFFFFF", weight: "bold", size: "lg" },
-          { type: "text", text: "ทุกปีงบประมาณ", color: "#FFE9D5", size: "sm", margin: "xs" },
+          {
+            type: "text",
+            text: "คลังภาพเกียรติบัตร",
+            color: "#FFFFFF",
+            weight: "bold",
+            size: "lg",
+          },
         ],
       },
       body: {
         type: "box",
         layout: "vertical",
-        spacing: "md",
+        spacing: "sm",
         paddingAll: "16px",
         contents: [
           {
             type: "text",
-            text: "เปิดแล้วเลือกปีงบประมาณ จากนั้นเลือกหมวด — พัฒนาตนเอง/วิชาชีพ · รางวัล · อื่นๆ",
+            text: "ไดร์ฟรวมทุกปีงบประมาณของทุกคน",
+            size: "sm",
+            color: "#33261B",
+            wrap: true,
+          },
+          {
+            type: "text",
+            text: "พัฒนาตนเอง / รางวัล",
             size: "sm",
             color: "#7B6A57",
             wrap: true,
@@ -183,6 +195,7 @@ async function galleryMessage(): Promise<LineOutgoingMessage> {
             style: "primary",
             color: "#C9600F",
             height: "sm",
+            margin: "md",
             action: { type: "uri", label: "เปิดคลังภาพ", uri: url },
           },
         ],
@@ -266,9 +279,33 @@ async function handleMessage(
     return;
   }
 
+  /**
+   * คำหลักที่ตอบได้เองโดยไม่แตะโมเดล — พิมพ์ "คลัง" แล้วได้ลิงก์คลังภาพ
+   *
+   * มีไว้เพราะปุ่มบนเมนูเป็นลิงก์ตรง (เปิด Drive ทันที ไม่ผ่านเซิร์ฟเวอร์)
+   * จึงไม่มีอะไรค้างไว้ในแชทให้ย้อนกลับมาหาหรือส่งต่อให้เพื่อน
+   * ส่วนการ์ดที่ตอบกลับมาเปิดได้ทั้งบนมือถือและบนคอม
+   */
+  if (galleryKeyword(message.text)) {
+    await deps.reply(event.replyToken, [await galleryMessage()]);
+    return;
+  }
+
   await deps.reply(event.replyToken, [
     { type: "text", text: await handleTeacherText() },
   ]);
+}
+
+/**
+ * นับว่าเป็นการขอคลังภาพไหม
+ *
+ * จับแบบหลวม ๆ เพราะครูพิมพ์ไม่เหมือนกัน ("คลัง" · "คลังภาพ" · "ขอคลังรูป")
+ * แต่ต้องไม่หลวมจนคำอื่นโดนด้วย จึงต้องมีคำว่า "คลัง" อยู่ในข้อความ
+ * และข้อความต้องสั้น — ประโยคยาวที่บังเอิญมีคำนี้ไม่ใช่การขอลิงก์
+ */
+function galleryKeyword(text: string | undefined): boolean {
+  const value = (text ?? "").trim();
+  return value.length <= 20 && value.includes("คลัง");
 }
 
 /**
