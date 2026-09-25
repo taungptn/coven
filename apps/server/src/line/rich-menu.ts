@@ -190,7 +190,7 @@ function actionFor(tile: MenuTile): LineRichMenuAction {
     return {
       type: "uri",
       label: tile.action.label,
-      uri: `https://drive.google.com/drive/u/0/folders/${config.googleDrive.galleryFolderId}`,
+      uri: `https://drive.google.com/drive/folders/${config.googleDrive.galleryFolderId}`,
     };
   }
   const suffix = id ? LIFF_TILES[id] : undefined;

@@ -330,6 +330,9 @@ export async function moveRecordImagesToFolder(args: {
  */
 export async function galleryFolderUrl(): Promise<string | undefined> {
   const id = await ensureGalleryRoot();
-  // /u/0/ = บัญชี Google ตัวแรกที่ล็อกอินอยู่ ตามที่เจ้าของระบบทดสอบแล้วใช้ได้
-  return id ? `https://drive.google.com/drive/u/0/folders/${id}` : undefined;
+  /**
+   * ไม่ใส่ /u/0/ — มันบังคับบัญชี Google ตัวแรกที่ล็อกอินอยู่ ครูที่มีหลายบัญชี
+   * และบัญชีโรงเรียนไม่ได้อยู่อันแรกจะเปิดไม่ได้ ปล่อยให้ Drive เลือกเองปลอดภัยกว่า
+   */
+  return id ? `https://drive.google.com/drive/folders/${id}` : undefined;
 }
