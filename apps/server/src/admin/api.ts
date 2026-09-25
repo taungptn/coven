@@ -47,6 +47,7 @@ import {
   updateRecord,
 } from "../db/admin.js";
 import { unlinkStaffAccount } from "../db/staff.js";
+import { syncRecordFolder } from "../records/folder-sync.js";
 import { discardLocalCopy, removeRecordWithFile } from "../records/remove.js";
 import {
   createKind,
@@ -490,8 +491,25 @@ export async function registerAdminApi(app: FastifyInstance): Promise<void> {
         fields.staffId = found[0]!.id;
       }
 
+      /**
+       * จำหมวดเดิมไว้ก่อนแก้ — ไฟล์บน Drive อยู่ในโฟลเดอร์ของหมวด
+       * ถ้าไม่ย้ายตาม ใบนั้นจะค้างอยู่หมวดเดิมตลอดไปโดยลิงก์ยังเปิดได้ปกติ
+       * ซึ่งเป็นความไม่ตรงที่จะหาสาเหตุยากมากในวันที่มีคนสงสัย
+       */
+      const before =
+        fields.kindId === undefined
+          ? undefined
+          : await recordForUpload(request.params.id);
+
       const ok = await updateRecord(request.params.id, fields);
       if (!ok) return reply.code(404).send({ error: "ไม่พบรายการนี้" });
+
+      if (before) {
+        await syncRecordFolder({
+          recordId: request.params.id,
+          previousType: before.recordType,
+        });
+      }
       if (tags) await setRecordTags(request.params.id, tags);
       await applyEvent(request.params.id, parsed.data.eventName);
       return reply.send({ ok: true });

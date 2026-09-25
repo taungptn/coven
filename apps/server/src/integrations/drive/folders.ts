@@ -189,3 +189,47 @@ export async function uploadRecordImage(
 
   return { ...uploaded, filename };
 }
+
+/**
+ * ย้ายไฟล์ของรายการหนึ่งไปโฟลเดอร์ที่ตรงกับหมวดปัจจุบัน
+ *
+ * เรียกหลังแก้หมวดของรายการ — ระบบเลือกโฟลเดอร์ตอนอัปครั้งเดียว ไฟล์จึงค้างอยู่
+ * หมวดเดิมตลอดไปถ้าไม่ย้ายตาม ลิงก์ยังเปิดได้เพราะอ้างด้วย id แต่คนที่เปิด Drive
+ * ไล่ดูตามโฟลเดอร์จะเจอใบนั้นผิดหมวด ซึ่งเป็นความไม่ตรงที่หาสาเหตุยากมาก
+ *
+ * ย้ายด้วย id ไม่ได้อัปใหม่ ลิงก์เดิมจึงใช้ได้ต่อทุกที่โดยไม่ต้องแก้อะไรในฐานข้อมูล
+ */
+export async function moveRecordImagesToFolder(args: {
+  fiscalYear: number;
+  recordType: string;
+  staffId: number;
+  firstName: string;
+  lastName: string;
+  fileIds: (string | null | undefined)[];
+}): Promise<number> {
+  const client = getDriveClient();
+  const rootId = config.googleDrive.folderId;
+  if (!client || !rootId) return 0;
+
+  const ids = args.fileIds.filter((id): id is string => Boolean(id));
+  if (ids.length === 0) return 0;
+
+  const yearFolder = await client.ensureFolder(
+    rootId,
+    fiscalYearFolderName(args.fiscalYear),
+  );
+  const typeFolder = await client.ensureFolder(
+    yearFolder,
+    recordTypeFolderName(args.recordType),
+  );
+  const staffFolder = await client.ensureFolder(
+    typeFolder,
+    staffFolderName(args.staffId, args.firstName, args.lastName),
+  );
+
+  let moved = 0;
+  for (const id of ids) {
+    if (await client.moveFile(id, staffFolder)) moved++;
+  }
+  return moved;
+}

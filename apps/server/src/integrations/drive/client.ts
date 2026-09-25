@@ -243,6 +243,58 @@ export class GoogleDriveClient {
   }
 
   /**
+   * ย้ายไฟล์ไปอยู่อีกโฟลเดอร์ — ไม่ได้อัปใหม่ ตัวไฟล์กับ id เดิมทั้งหมด
+   *
+   * Drive ผูกไฟล์กับโฟลเดอร์ด้วย parents ซึ่งเป็น **รายการ** ไม่ใช่ค่าเดียว
+   * ถ้าเติม parent ใหม่โดยไม่ถอดของเดิม ไฟล์จะโผล่สองที่พร้อมกัน จึงต้องอ่าน
+   * parents ปัจจุบันมาถอดออกให้หมดในคำขอเดียวกัน
+   *
+   * คืน false เมื่อไฟล์ไม่อยู่แล้ว — ลบไปเองจาก Drive เกิดขึ้นได้ และไม่ควร
+   * ทำให้การแก้หมวดของรายการล้มตามไปด้วย
+   */
+  async moveFile(fileId: string, toFolderId: string): Promise<boolean> {
+    const token = await this.accessToken();
+    const base = `${FILES_URL}/${encodeURIComponent(fileId)}`;
+
+    const current = await fetch(
+      `${base}?supportsAllDrives=true&fields=parents`,
+      { headers: { authorization: `Bearer ${token}` } },
+    );
+    if (current.status === 404) return false;
+    if (!current.ok) {
+      const detail = await current.text().catch(() => "");
+      throw new Error(`อ่านโฟลเดอร์เดิมของไฟล์ไม่ได้ (HTTP ${current.status}): ${detail.slice(0, 200)}`);
+    }
+
+    const { parents } = (await current.json()) as { parents?: string[] };
+    const from = (parents ?? []).filter((id) => id !== toFolderId);
+    if (from.length === 0 && (parents ?? []).includes(toFolderId)) return true;
+
+    const params = new URLSearchParams({
+      supportsAllDrives: "true",
+      addParents: toFolderId,
+      fields: "id",
+    });
+    if (from.length > 0) params.set("removeParents", from.join(","));
+
+    const response = await fetch(`${base}?${params.toString()}`, {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    });
+
+    if (response.status === 404) return false;
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new Error(`ย้ายไฟล์บน Drive ไม่สำเร็จ (HTTP ${response.status}): ${detail.slice(0, 200)}`);
+    }
+    return true;
+  }
+
+  /**
    * ย้ายไฟล์ลงถังขยะของ Drive
    *
    * ไม่ใช้ files.delete (ลบถาวร) เพราะ service account เป็น Content Manager

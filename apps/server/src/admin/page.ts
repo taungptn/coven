@@ -152,6 +152,7 @@ export const ADMIN_HTML = String.raw`<!doctype html>
      อันเป็นงานหลักของหน้านี้ */
   .taxtable td:first-child { width: 68%; }
   .taxtable .taxname { width: 100%; min-width: 260px; }
+  .taxtable .taxtags { width: 100%; margin-top: 6px; font-size: 13px; color: var(--brand); }
   .taxsub { background: var(--bg); font-size: 13px; }
   .taxrows { display: flex; flex-direction: column; gap: 6px; }
   .taxrow { display: flex; gap: 8px; align-items: center; }
@@ -2267,7 +2268,10 @@ async function showTaxonomy() {
   $("#main").innerHTML =
     '<p class="muted" style="margin-top:0">แก้ชื่อให้ตรงกับรายการที่มีอยู่แล้ว = ระบบผสานให้เอง '
     + "ย้ายผลงานทุกใบมารวมกันโดยไม่ต้องแก้ทีละรายการ<br>"
-    + "ตัวเลขหลังชื่อคือจำนวนที่อ้างถึงอยู่ ลบได้เฉพาะตัวที่ไม่มีใครใช้</p>"
+    + "ตัวเลขหลังชื่อคือจำนวนที่อ้างถึงอยู่ ลบได้เฉพาะตัวที่ไม่มีใครใช้"
+    + (taxTab === "events"
+        ? "<br>แท็กที่ติดกับงานมีผลกับ<b>ทุกใบในงานนั้น</b> ค้นด้วย #แท็ก ในหน้ารายงานได้ทันที"
+        : "") + "</p>"
     + '<div class="bar" style="margin-bottom:12px">' + tabs + "</div>"
     + '<div class="bar" style="margin-bottom:14px">' + adder + '<span class="muted" id="taxMsg"></span></div>'
     + (rows.length === 0
@@ -2277,8 +2281,12 @@ async function showTaxonomy() {
             + '<input class="taxname" data-id="' + r.id + '" value="' + esc(r.name) + '">'
             + (taxTab === "kinds" && r.recordType
                 ? ' <span class="pill">' + esc(typeLabel(r.recordType)) + "</span>" : "")
-            + (taxTab === "events" && (r.tags || []).length
-                ? ' <span class="muted">#' + (r.tags || []).map(esc).join(" #") + "</span>" : "")
+            /* แท็กผูกกับ "งาน" ไม่ใช่กับผลงานรายใบ — ติดที่นี่ครั้งเดียวแล้วทุกใบ
+               ในงานนั้นถูกค้นเจอด้วยแท็กนี้ทันที ไม่ต้องไล่ติดทีละใบ */
+            + (taxTab === "events"
+                ? '<input class="taxtags" data-id="' + r.id + '" value="'
+                  + esc((r.tags || []).map((t) => "#" + t).join(" "))
+                  + '" placeholder="#แท็ก คั่นด้วยเว้นวรรค — ผูกกับทุกใบในงานนี้">' : "")
             + "</td>"
             + "<td>" + taxUse(r) + "</td>"
             + "<td>"
@@ -2326,9 +2334,23 @@ async function showTaxonomy() {
       const id = b.dataset.save;
       const name = document.querySelector('.taxname[data-id="' + id + '"]').value.trim();
       if (!name) return;
+      const body = { name };
+
+      /**
+       * ส่งแท็กไปด้วยเฉพาะแท็บชื่องาน — บัญชีอื่นไม่มีแท็ก ส่งไปก็ถูกเมิน
+       * รับได้ทั้งมี # และไม่มี เพราะในฐานข้อมูลเก็บโดยไม่มี # นำหน้า
+       */
+      const tagField = document.querySelector('.taxtags[data-id="' + id + '"]');
+      if (tagField) {
+        body.tags = tagField.value.split(/[\s,]+/)
+          .map((t) => t.replace(/^#+/, "").trim())
+          .filter(Boolean)
+          .slice(0, 20);
+      }
+
       try {
         const res = await api("/taxonomy/" + taxTab + "/" + id,
-          { method: "PATCH", body: JSON.stringify({ name }) });
+          { method: "PATCH", body: JSON.stringify(body) });
         /* ผสานคือผลลัพธ์ที่ตั้งใจ ไม่ใช่ความผิดพลาด — บอกให้ชัดว่าย้ายไปกี่รายการ */
         $("#taxMsg").textContent = res.merged
           ? "ผสานเข้ากับรายการที่มีชื่อนี้อยู่แล้ว ย้ายมา " + (res.moved || 0) + " รายการ"

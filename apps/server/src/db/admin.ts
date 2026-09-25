@@ -908,6 +908,8 @@ export async function recordForUpload(id: string): Promise<
       startDate: string;
       fiscalYear: number;
       recordType: string;
+      driveFileId: string | null;
+      extraDriveFileId: string | null;
     }
   | undefined
 > {
@@ -921,6 +923,8 @@ export async function recordForUpload(id: string): Promise<
       startDate: teacherRecords.startDate,
       fiscalYear: teacherRecords.fiscalYear,
       recordType: recordKinds.recordType,
+      driveFileId: teacherRecords.driveFileId,
+      extraDriveFileId: teacherRecords.extraDriveFileId,
     })
     .from(teacherRecords)
     .innerJoin(staff, eq(staff.id, teacherRecords.staffId))
