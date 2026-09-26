@@ -152,6 +152,27 @@ function logoBadge(cx: number, cy: number): string {
   );
 }
 
+/**
+ * ตำแหน่งและขนาดของช่องไอคอนในแต่ละช่อง
+ *
+ * แยกออกมาเพราะช่องที่ใช้ "หน้าน้องมุดสัง" แทนไอคอน ต้องเอารูปจริงไปวางทับ
+ * ตอน composite ซึ่งเป็นคนละขั้นกับการวาด SVG — ถ้าต่างคนต่างคำนวณเอง
+ * รูปจะเยื้องจากที่ควรอยู่ทันทีที่มีใครแก้ขนาดป้ายหรือบรรทัดคำใบ้
+ */
+export function iconRect(tile: MenuTile): { left: number; top: number; size: number } {
+  const { x, y, width, height } = tile.bounds;
+  const isBig = tile.tone !== "plain";
+  const lineHeight = isBig ? 124 : 96;
+  const labelLines = tile.label.split("\n").length;
+  const size = isBig ? 150 : 120;
+  const blockHeight = size + 60 + labelLines * lineHeight + (tile.hint ? 70 : 0);
+  const top = y + (height - blockHeight) / 2;
+  return { left: x + (width - size) / 2, top, size };
+}
+
+/** ขนาดหน้าน้องมุดสังเมื่อใช้แทนไอคอน — ใหญ่กว่าไอคอนเส้นนิดหน่อยให้น้ำหนักเท่ากัน */
+const FACE_SCALE = 1.45;
+
 function drawTile(tile: MenuTile): string {
   const { x, y, width, height } = tile.bounds;
   const cx = x + width / 2;
@@ -185,22 +206,20 @@ function drawTile(tile: MenuTile): string {
     return parts.join("");
   }
 
-  // ช่องบนซ้ายมีตราอยู่มุมบน จึงต้องดันเนื้อหาลงมาไม่ให้ทับกัน
-  if (tile.withLogo) {
-    parts.push(logoBadge(x + LOGO_MARGIN + LOGO_BOX / 2, y + LOGO_MARGIN + LOGO_BOX / 2));
-  }
-
   const isBig = tile.tone !== "plain";
   const labelSize = isBig ? 104 : 78;
   const lineHeight = isBig ? 124 : 96;
   const labelLines = tile.label.split("\n").length;
 
-  // จัดกลุ่มไอคอน+ป้าย ให้กึ่งกลางช่อง แล้วเลื่อนลงเล็กน้อยเมื่อมีตราอยู่ด้านบน
-  const iconSize = isBig ? 150 : 120;
-  const blockHeight = iconSize + 60 + labelLines * lineHeight + (tile.hint ? 70 : 0);
-  const blockTop = y + (height - blockHeight) / 2 + (tile.withLogo ? 70 : 0);
+  const slot = iconRect(tile);
+  const iconSize = slot.size;
+  const blockTop = slot.top;
 
-  parts.push(icon(tile.icon, cx, blockTop + iconSize / 2, iconSize, iconColor));
+  /* ช่องที่ใช้หน้าน้องมุดสังแทนไอคอน เว้นที่ไว้เฉย ๆ ตัวรูปไปวางทับตอน composite
+     ไม่วาดวงกลมรองด้วย — หน้าตัวการ์ตูนมีขอบของตัวเองอยู่แล้ว */
+  if (!tile.face) {
+    parts.push(icon(tile.icon, cx, blockTop + iconSize / 2, iconSize, iconColor));
+  }
 
   const labelTop = blockTop + iconSize + 60 + labelSize * 0.8;
   parts.push(lines(tile.label, cx, labelTop, labelSize, lineHeight, textColor));
@@ -285,6 +304,15 @@ export async function renderRichMenuImage(): Promise<Buffer> {
         input: await fit(LOGO_BOX - LOGO_INSET * 2),
         left: Math.round(tile.bounds.x + LOGO_MARGIN + LOGO_INSET),
         top: Math.round(tile.bounds.y + LOGO_MARGIN + LOGO_INSET),
+      });
+    }
+    if (tile.face) {
+      const slot = iconRect(tile);
+      const size = Math.round(slot.size * FACE_SCALE);
+      overlays.push({
+        input: await fit(size),
+        left: Math.round(slot.left + (slot.size - size) / 2),
+        top: Math.round(slot.top + (slot.size - size) / 2),
       });
     }
     if (tile.portrait) {

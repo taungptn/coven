@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
-import { currentPeriod } from "../db/admin.js";
+import { availableFiscalYears, currentPeriod } from "../db/admin.js";
 import { listStaffForPicker, listSubjectGroups } from "../db/reports.js";
 import { runReport } from "../reports/run.js";
 
@@ -262,20 +262,21 @@ export async function registerTeacherApi(app: FastifyInstance): Promise<void> {
     if (staffId === undefined) return reply;
 
     const period = currentPeriod();
-    const [groups, people] = await Promise.all([listSubjectGroups(), listStaffForPicker()]);
+    const [groups, people, years] = await Promise.all([
+      listSubjectGroups(),
+      listStaffForPicker(),
+      availableFiscalYears(),
+    ]);
     return reply.send({
       current: period,
       /**
-       * ปีที่เลือกได้ = ปีงบปัจจุบัน **−1 ถึง +2** เรียงใหม่ไปเก่า
+       * ปีที่เลือกได้มาจาก **ปีที่มีผลงานอยู่จริง** บวกปีงบปัจจุบันเสมอ
        *
-       * คำนวณจากปีปัจจุบันเสมอ ไม่ไล่เขียนปีไว้ตายตัว — เขียนตายตัวเมื่อไหร่
-       * ก็ต้องมีคนจำมาแก้ก่อนปีงบสุดท้ายจะมาถึง ซึ่งไม่มีวันจำได้
-       *
-       * เผื่อไปข้างหน้าสองปีเพราะใบที่ลงวันที่ล่วงหน้ามีจริง (เช่นเกียรติบัตร
-       * ที่ออกให้ล่วงหน้าก่อนงาน) และเพราะช่วงใกล้ขึ้นปีงบใหม่คนจะเริ่มทำรายงาน
-       * ของปีถัดไปก่อนวันที่ ๑ ตุลาคมเสมอ
+       * ไม่ต้องเผื่อปีข้างหน้าไว้ล่วงหน้า — ใบแรกที่ลงวันที่หลัง ๑ ต.ค. ทำให้
+       * ปีงบใหม่โผล่ในรายการเองทันที และถึงยังไม่มีใบไหนเลย ปีปัจจุบันก็ถูก
+       * ใส่ไว้ให้อยู่แล้ว จึงไม่มีช่วงไหนที่รายการว่างเปล่าหรือขาดปีที่ต้องใช้
        */
-      years: [2, 1, 0, -1].map((offset) => period.fiscalYear + offset),
+      years,
       subjectGroups: groups,
       staff: people,
       me: staffId,
