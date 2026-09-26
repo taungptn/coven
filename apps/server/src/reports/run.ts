@@ -9,6 +9,8 @@ import {
   type ReportSection,
 } from "../db/reports.js";
 import { lineUserIdOfStaff } from "../db/staff.js";
+import { getTemplate } from "../db/templates.js";
+import type { LineOutgoingMessage } from "../line/types.js";
 import { getLineClient } from "../line/client.js";
 import { buildReportDocx } from "./docx.js";
 import { storeReport } from "./store.js";
@@ -53,6 +55,18 @@ function fileNameFor(label: string, fiscalYear: number, half: ReportHalf): strin
 
 export async function runReport(request: ReportRequest): Promise<void> {
   const label = await scopeLabel(request.scope);
+
+  /**
+   * ตอบรับก่อนเริ่มทำ ไม่ใช่หลังทำเสร็จ
+   *
+   * หน้า LIFF ปิดตัวเองทันทีที่สั่ง ครูจึงกลับมาอยู่ที่หน้าแชทโดยยังไม่เห็นอะไร
+   * ถ้าเงียบไปเป็นนาทีระหว่างรวบรวมรูป ครูจะเปิดเมนูกดสั่งซ้ำ แล้วได้รายงาน
+   * ชุดเดียวกันสองฉบับ พร้อมงานโหลดรูปจาก Drive ซ้ำอีกรอบเต็ม ๆ
+   */
+  await tellTeacher(request.requestedByStaffId, [
+    { type: "text", text: await getTemplate("report_queued") },
+  ]);
+
   try {
     const records = await reportRecords({
       fiscalYear: request.fiscalYear,
@@ -76,22 +90,96 @@ export async function runReport(request: ReportRequest): Promise<void> {
       requestedByStaffId: request.requestedByStaffId,
     });
 
-    const url = `${config.publicBaseUrl}/report/${stored.token}`;
-    const sections = request.sections.map((s) => SECTION_LABEL[s]).join(" · ");
-    await tellTeacher(
-      request.requestedByStaffId,
-      `รายงานของ ${label} พร้อมแล้วครับ\n`
-        + `${sections} · ${records.length} รายการ\n\n`
-        + `${url}\n\n`
-        + "ลิงก์ใช้ได้ 24 ชั่วโมง เปิดจากคอมได้ครับ",
-    );
+    await tellTeacher(request.requestedByStaffId, [
+      await readyCard({
+        url: `${config.publicBaseUrl}/report/${stored.token}`,
+        scopeLabel: label,
+        sections: request.sections.map((section) => SECTION_LABEL[section]).join(" · "),
+        count: records.length,
+        fiscalYear: request.fiscalYear,
+        half: request.half,
+      }),
+    ]);
   } catch (error) {
     console.error("[report] สร้างรายงานไม่สำเร็จ:", error);
-    await tellTeacher(
-      request.requestedByStaffId,
-      `ขออภัยครับ สร้างรายงานของ ${label} ไม่สำเร็จ รบกวนลองใหม่อีกครั้ง`,
-    );
+    await tellTeacher(request.requestedByStaffId, [
+      { type: "text", text: await getTemplate("report_failed", { "ขอบเขต": label }) },
+    ]);
   }
+}
+
+const HALF_SHORT: Record<ReportHalf, string> = {
+  all: "ทั้งปี",
+  h1: "ครึ่งปีแรก",
+  h2: "ครึ่งปีหลัง",
+};
+
+/**
+ * การ์ดแจ้งว่ารายงานเสร็จ — **โครงอยู่ในโค้ด ถ้อยคำอยู่ในเทมเพลต**
+ *
+ * ครูเห็นการ์ดนี้ในรายการแชทด้วย altText จึงต้องบอกได้ว่าคืออะไรโดยไม่ต้องเปิด
+ */
+async function readyCard(args: {
+  url: string;
+  scopeLabel: string;
+  sections: string;
+  count: number;
+  fiscalYear: number;
+  half: ReportHalf;
+}): Promise<LineOutgoingMessage> {
+  const [header, note, button] = await Promise.all([
+    getTemplate("report_ready_header"),
+    getTemplate("report_ready_note"),
+    getTemplate("report_ready_button"),
+  ]);
+
+  const line = (text: string, size: string, color: string, bold = false) => ({
+    type: "text" as const,
+    text,
+    size,
+    color,
+    wrap: true,
+    ...(bold ? { weight: "bold" as const } : {}),
+  });
+
+  return {
+    type: "flex",
+    altText: header + " — " + args.scopeLabel,
+    contents: {
+      type: "bubble",
+      header: {
+        type: "box",
+        layout: "vertical",
+        paddingAll: "16px",
+        backgroundColor: "#C9600F",
+        contents: [line(header, "lg", "#FFFFFF", true)],
+      },
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "sm",
+        paddingAll: "16px",
+        contents: [
+          line(args.scopeLabel, "md", "#33261B", true),
+          line(
+            "ปีงบประมาณ " + args.fiscalYear + " · " + HALF_SHORT[args.half],
+            "sm",
+            "#7B6A57",
+          ),
+          line(args.sections + " · " + args.count + " รายการ", "sm", "#7B6A57"),
+          {
+            type: "button",
+            style: "primary",
+            color: "#C9600F",
+            height: "sm",
+            margin: "md",
+            action: { type: "uri", label: button, uri: args.url },
+          },
+          line(note, "xs", "#A2917D"),
+        ],
+      },
+    },
+  };
 }
 
 /**
@@ -100,12 +188,16 @@ export async function runReport(request: ReportRequest): Promise<void> {
  * reply token ผูกกับข้อความที่ครูเพิ่งส่งและหมดอายุใน ๓๐ วินาที ส่วนงานนี้
  * เริ่มจากหน้าเว็บ ไม่มี token ตั้งแต่แรก และอาจใช้เวลาเป็นนาที
  */
-async function tellTeacher(staffId: number, text: string): Promise<void> {
+async function tellTeacher(
+  staffId: number,
+  messages: LineOutgoingMessage[],
+): Promise<void> {
   const client = getLineClient();
   if (!client) return;
   const lineUserId = await lineUserIdOfStaff(staffId);
-  if (!lineUserId) return; // ยังไม่ได้ผูกบัญชี — หน้าเว็บแสดงลิงก์ให้อยู่แล้ว
-  await client.push(lineUserId, [{ type: "text", text }]).catch((error: unknown) => {
-    console.error("[report] ส่งลิงก์รายงานเข้าแชทไม่สำเร็จ:", error);
+  if (!lineUserId) return; // ยังไม่ได้ผูกบัญชี — ไม่มีทางส่งถึง ไม่ใช่ความผิดพลาด
+  await client.push(lineUserId, messages).catch((error: unknown) => {
+    console.error("[report] ส่งข้อความรายงานเข้าแชทไม่สำเร็จ:", error);
   });
 }
+
