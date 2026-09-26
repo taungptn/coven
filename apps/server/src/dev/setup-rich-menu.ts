@@ -98,7 +98,16 @@ async function main(): Promise<void> {
   console.log(`\nปุ่มบนเมนู ${definition.areas.length} ปุ่ม:`);
   for (const area of definition.areas) {
     const { x, y, width, height } = area.bounds;
-    const target = area.action.type === "uri" ? ` → ${area.action.uri}` : "";
+    /**
+     * แสดงปลายทางด้วย ไม่ใช่แค่ชนิด — ปุ่มชนิด message ส่งคำที่ต้องตรงกับคำหลัก
+     * ใน OA Manager เป๊ะ ๆ ไม่เห็นคำตอนตรวจก็ตรวจไม่ได้ว่าตรงหรือเปล่า
+     */
+    const target =
+      area.action.type === "uri"
+        ? ` → ${area.action.uri}`
+        : area.action.type === "message"
+          ? ` → พิมพ์ "${area.action.text}" (ต้องตรงกับคำหลักใน OA Manager)`
+          : "";
     console.log(
       `  • ${area.action.label.padEnd(24)} ${area.action.type.padEnd(10)} ` +
         `[${x},${y} ${width}×${height}]${target}`,

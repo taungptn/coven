@@ -10,7 +10,6 @@
  */
 
 import { config } from "../config.js";
-import { openInExternalBrowser } from "../integrations/drive/folders.js";
 
 /** ขนาดที่ LINE รับ: 2500×1686 (สองแถว) หรือ 2500×843 (แถวเดียว) */
 export const RICH_MENU_WIDTH = 2500;
@@ -63,6 +62,7 @@ export type LineRichMenuAction =
   | { type: "postback"; label: string; data: string; displayText?: string }
   | { type: "cameraRoll"; label: string }
   | { type: "camera"; label: string }
+  | { type: "message"; label: string; text: string }
   | { type: "uri"; label: string; uri: string };
 
 export interface RichMenuBounds {
@@ -179,23 +179,18 @@ function actionFor(tile: MenuTile): LineRichMenuAction {
   const id = parseMenuPostback(tile.action.data);
 
   /**
-   * ปุ่มคลังภาพยิงไป Drive ตรง ๆ เมื่อรู้ id ของโฟลเดอร์
+   * ปุ่มคลังภาพ "พูดแทนครู" แล้วปล่อยให้ LINE ตอบการ์ดเอง ไม่เปิดลิงก์ตรง
    *
-   * **ไม่มีเซิร์ฟเวอร์อยู่ในเส้นทางเลย** — เปิดทันทีเหมือนปุ่ม LIFF ต่างจาก
-   * postback ที่ต้องวิ่งไป LINE → webhook เรา → ตอบกลับ → LINE ส่งให้ครู
+   * เปิดลิงก์ตรงเร็วที่สุดก็จริง แต่ไม่เหลืออะไรไว้ในห้องแชท — **เมนูลัดไม่มีบน
+   * LINE ในคอม** ครูที่นั่งทำงานหน้าคอมจึงเข้าคลังภาพไม่ได้เลย ส่วนการ์ดที่ค้าง
+   * อยู่ในประวัติแชทซิงก์ไปเครื่องคอมด้วย กดจากตรงนั้นได้
+   *
+   * **ยังไม่มีเซิร์ฟเวอร์อยู่ในเส้นทางเหมือนเดิม** คนตอบคือ LINE เอง ไม่ใช่เรา
+   * ต่างจาก postback ที่ต้องวิ่งไป LINE → webhook เรา → ตอบกลับ → LINE ส่งให้ครู
    * ซึ่งเงียบสนิทระหว่างทางจนครูกดซ้ำแล้วได้คำตอบมาพร้อมกันหลายอัน
-   *
-   * ยังเก็บทาง postback ไว้เป็นทางสำรองตอนยังไม่ได้ใส่ id
    */
-  if (id === "gallery" && config.googleDrive.galleryFolderId) {
-    return {
-      type: "uri",
-      label: tile.action.label,
-      // เปิดด้วยเบราว์เซอร์ของเครื่อง — Google บล็อกการล็อกอินจาก webview ในแอป
-      uri: openInExternalBrowser(
-        `https://drive.google.com/drive/folders/${config.googleDrive.galleryFolderId}`,
-      ),
-    };
+  if (id === "gallery") {
+    return { type: "message", label: tile.action.label, text: GALLERY_KEYWORD };
   }
   const suffix = id ? LIFF_TILES[id] : undefined;
   if (suffix === undefined) return tile.action;
@@ -208,6 +203,15 @@ function actionFor(tile: MenuTile): LineRichMenuAction {
     uri: `https://liff.line.me/${liffId}${suffix}`,
   };
 }
+
+/**
+ * คำที่ปุ่มคลังภาพส่งเข้าแชทแทนครู
+ *
+ * **ต้องตรงเป๊ะกับคำหลักใน LINE OA Manager → ตอบกลับอัตโนมัติ** ไม่ตรงเมื่อไหร่
+ * ปุ่มนี้กลายเป็นการส่งข้อความเปล่าที่ไม่มีใครตอบ และไม่มีอะไรฟ้องให้รู้เลย
+ * — คำหลักอยู่คนละระบบกับโค้ด เปลี่ยนฝั่งโน้นแล้วต้องมาเปลี่ยนที่นี่ด้วยเสมอ
+ */
+export const GALLERY_KEYWORD = "คลัง";
 
 /** LINE ปฏิเสธทั้งคำขอถ้ามี label ไหนยาวเกินนี้ */
 export const MAX_ACTION_LABEL = 20;
