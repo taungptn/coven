@@ -84,12 +84,22 @@ rsync -a --stats \
 echo "==> rebuild"
 ssh "$HOST" "cd $REMOTE_DIR && $COMPOSE up -d --build app"
 
-# Caddyfile ถูก mount เข้าคอนเทนเนอร์ การ rsync ทับไม่ทำให้ Caddy อ่านใหม่เอง
-# เคยเพิ่ม route ใหม่แล้วลืมตรงนี้ ผลคือเส้นทางใหม่ได้ 404 จาก Caddy ทั้งที่
-# แอปลงทะเบียน route ไว้ถูกต้องแล้ว — ซึ่งไล่หาสาเหตุยากมากเพราะ log ฝั่งแอปเงียบสนิท
-echo "==> โหลดค่า Caddy ใหม่"
-ssh "$HOST" "cd $REMOTE_DIR && $COMPOSE exec -T caddy caddy reload --config /etc/caddy/Caddyfile" \
-  || echo "    ⚠️  โหลดค่า Caddy ใหม่ไม่สำเร็จ — ถ้าเพิ่งแก้ Caddyfile ต้องตามดูเอง"
+# Caddyfile ถูก bind mount เข้าคอนเทนเนอร์ **ด้วยเส้นทางของไฟล์ ไม่ใช่โฟลเดอร์**
+#
+# rsync เขียนไฟล์ใหม่แล้ว rename ทับ ซึ่งเปลี่ยน inode — คอนเทนเนอร์ที่ผูกไว้กับ
+# inode เดิมจึงยังเห็นไฟล์เก่าตลอดไป และ `caddy reload` ก็อ่านไฟล์เก่านั้นซ้ำ
+# แล้วรายงานว่าสำเร็จ ทั้งที่ไม่มีอะไรเปลี่ยน (เหตุผลเดียวกับกฎข้อ 0 เรื่อง .env)
+#
+# ทางเดียวที่ได้ผลคือสร้างคอนเทนเนอร์ใหม่ ทำเฉพาะตอนที่ไฟล์ต่างกันจริง
+# เพราะการสร้างใหม่ทุกรอบ = เว็บล่มชั่วขณะทุกครั้งที่ deploy โดยไม่จำเป็น
+LOCAL_CADDY=$(shasum Caddyfile | cut -d' ' -f1)
+LIVE_CADDY=$(ssh "$HOST" "docker exec aioffice-caddy-1 sha1sum /etc/caddy/Caddyfile 2>/dev/null | cut -d' ' -f1" || true)
+if [ "$LOCAL_CADDY" != "$LIVE_CADDY" ]; then
+  echo "==> Caddyfile เปลี่ยน — สร้างคอนเทนเนอร์ Caddy ใหม่"
+  ssh "$HOST" "cd $REMOTE_DIR && $COMPOSE up -d --force-recreate caddy"
+else
+  echo "==> Caddyfile ไม่เปลี่ยน ข้ามการสร้างใหม่"
+fi
 
 echo "==> log ล่าสุด"
 ssh "$HOST" "cd $REMOTE_DIR && $COMPOSE logs --tail 20 app"
