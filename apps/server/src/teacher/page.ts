@@ -733,6 +733,28 @@ async function showMakeDoc() {
     return '<option value="' + y + '"' + (y === opt.current.fiscalYear ? " selected" : "") + ">พ.ศ. " + y + "</option>";
   }).join("");
 
+  /**
+   * ป้ายช่วงเวลาบอกปีตรง ๆ ไม่ให้ครูเดาเอง
+   *
+   * ปีงบประมาณ 2569 เริ่ม ต.ค. 2568 ครึ่งแรกจึงคร่อมปี พ.ศ. — เขียนว่า
+   * "ตุลาคม – มีนาคมปีถัดไป" คู่กับช่อง "พ.ศ. 2569" แล้วอ่านได้ว่า ต.ค. 2569
+   * ซึ่งตรงข้ามกับที่ระบบทำจริง แล้วครูจะได้รายงานผิดช่วงโดยไม่มีอะไรฟ้อง
+   */
+  function halfLabels(year) {
+    var before = year - 1;
+    return [
+      ["all", "ทั้งปีงบประมาณ (ต.ค. " + before + " – ก.ย. " + year + ")"],
+      ["h1", "ครึ่งแรก ต.ค. " + before + " – มี.ค. " + year],
+      ["h2", "ครึ่งหลัง เม.ย. – ก.ย. " + year]
+    ];
+  }
+
+  function paintHalf(year, keep) {
+    document.getElementById("half").innerHTML = halfLabels(year).map(function (pair) {
+      return '<option value="' + pair[0] + '"' + (pair[0] === keep ? " selected" : "") + ">" + esc(pair[1]) + "</option>";
+    }).join("");
+  }
+
   function optionsOf(list, selected) {
     return list.map(function (item) {
       return '<option value="' + item.id + '"' + (item.id === selected ? " selected" : "") + ">" + esc(item.name) + "</option>";
@@ -742,12 +764,8 @@ async function showMakeDoc() {
   app.innerHTML =
     '<button class="back" id="back">‹ กลับ</button>' +
     "<h2>สร้างรายงานเป็นไฟล์ Word</h2>" +
-    '<div class="field"><label>ช่วงเวลา</label><select id="half">' +
-    '<option value="all">ทั้งปีงบประมาณ</option>' +
-    '<option value="h1">ตุลาคม – มีนาคมปีถัดไป</option>' +
-    '<option value="h2">เมษายน – 30 กันยายน</option>' +
-    "</select></div>" +
     '<div class="field"><label>ปีงบประมาณ</label><select id="year">' + yearOptions + "</select></div>" +
+    '<div class="field"><label>ช่วงเวลา</label><select id="half"></select></div>' +
     '<div class="field"><label>สร้างรายงานของ</label><select id="scope">' +
     '<option value="school">ทั้งโรงเรียน</option>' +
     '<option value="subjectGroup">ทั้งกลุ่มสาระ</option>' +
@@ -761,6 +779,13 @@ async function showMakeDoc() {
     "</div>" +
     '<div id="msg"></div>' +
     '<button class="btn" id="make" style="width:100%">สร้างรายงาน</button>';
+
+  /* ปีมาก่อนช่วงเวลาในหน้าจอ เพราะช่วงเวลาอ่านไม่รู้เรื่องถ้ายังไม่รู้ว่าปีไหน */
+  var yearSelect = document.getElementById("year");
+  paintHalf(Number(yearSelect.value), "all");
+  yearSelect.onchange = function () {
+    paintHalf(Number(yearSelect.value), document.getElementById("half").value);
+  };
 
   var scope = document.getElementById("scope");
   var pickWrap = document.getElementById("pickWrap");
