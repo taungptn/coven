@@ -36,6 +36,9 @@ import { getDriveClient, type UploadedFile } from "./client.js";
  */
 const GALLERY_ROOT_NAME = "เกียรติบัตรครู";
 
+/** โฟลเดอร์ย่อยเก็บสำเนาภาพเต็ม — แยกออกไปไม่ให้ปนกับใบที่ตัดกรอบแล้ว */
+const ORIGINALS_FOLDER = "ภาพเต็มก่อนตัดกรอบ";
+
 /** จำไว้ตลอดอายุ process — id ตายตัว ไม่มีวันเปลี่ยน */
 let galleryRootId: string | undefined;
 
@@ -155,15 +158,8 @@ export function buildImageFilename(args: {
   return sanitizeFilename(`${name}${args.suffix ?? ""}${extension}`);
 }
 
-export interface UploadRecordImageArgs {
-  fiscalYear: number;
-  /** development | honor — ใช้แยกโฟลเดอร์ */
-  recordType: string;
-  staffId: number;
-  firstName: string;
-  lastName: string;
+export interface UploadRecordImageArgs extends RecordFolderTarget {
   startDate: string;
-  title: string;
   code: string;
   originalFilename: string | null;
   mimeType: string;
@@ -191,8 +187,14 @@ export interface RecordFolderTarget {
   firstName: string;
   lastName: string;
   title: string;
-  /** ชื่องานที่รายการนี้สังกัด — ว่างได้ */
-  eventName?: string | null;
+  /**
+   * ชื่องานที่รายการนี้สังกัด — **บังคับให้ระบุ แม้จะเป็น null**
+   *
+   * เคยเป็น optional แล้วเจ็บมาแล้ว: จุดที่อัปไฟล์ลืมส่งมา TypeScript ไม่ฟ้อง
+   * ใบรางวัลจึงตกไปใช้ชื่อรายการเป็นชื่อโฟลเดอร์ทุกใบ ทั้งที่อยู่งานเดียวกัน
+   * บังคับให้ระบุ = ทุกจุดที่เรียกต้องตัดสินใจเอง ลืมไม่ได้อีก
+   */
+  eventName: string | null;
 }
 
 /**
@@ -310,8 +312,17 @@ export async function uploadRecordImage(
   if (cropped) {
     try {
       const full = await normalizeForDrive(args.data);
+      /**
+       * สำเนาภาพเต็มอยู่โฟลเดอร์ย่อย ไม่ปนกับใบจริง
+       *
+       * เดิมวางไว้ที่เดียวกัน คนเปิดดูเห็นสองไฟล์ต่อหนึ่งใบแล้วสับสนว่าอันไหน
+       * ของจริง — โดยเฉพาะโฟลเดอร์งานที่รวมใบของหลายคนไว้ด้วยกัน
+       * ยังเก็บไว้เหมือนเดิม เพราะเป็นทางย้อนกลับเดียวเมื่อตัดกรอบพลาด
+       * (ไฟล์บนดิสก์ถูกลบทันทีหลังอัปสำเร็จ)
+       */
+      const originals = await client.ensureFolder(staffFolder, ORIGINALS_FOLDER);
       const saved = await client.uploadFile({
-        folderId: staffFolder,
+        folderId: originals,
         filename: buildImageFilename({
           ...args,
           mimeType: full.mimeType,

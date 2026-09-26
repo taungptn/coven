@@ -553,6 +553,7 @@ export async function registerAdminApi(app: FastifyInstance): Promise<void> {
           staffId: record.staffId,
           firstName: record.firstName,
           lastName: record.lastName,
+          eventName: record.eventName,
           startDate: record.startDate,
           title: record.title,
           code: record.id.slice(0, 4).toUpperCase() + (extra ? "-B" : ""),

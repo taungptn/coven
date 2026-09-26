@@ -244,6 +244,8 @@ export async function registerTravelOrderApi(app: FastifyInstance): Promise<void
             staffId: record.staffId,
             firstName: record.firstName,
             lastName: record.lastName,
+            // หมวดไปราชการแยกโฟลเดอร์ตามครู ชื่องานไม่มีผลกับที่อยู่ของไฟล์
+            eventName: null,
             startDate: record.startDate,
             title: record.title,
             code: record.id.slice(0, 4).toUpperCase() + (extra ? "-B" : ""),

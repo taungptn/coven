@@ -4,6 +4,7 @@ import { db } from "./client.js";
 import { scoreName } from "./staff.js";
 import {
   recordDrafts,
+  events,
   recordKinds,
   staff,
   teacherRecords,
@@ -425,6 +426,8 @@ export interface PendingDriveUpload {
   firstName: string;
   lastName: string;
   title: string;
+  /** ชื่องานที่สังกัด — ใบรางวัลใช้เป็นชื่อโฟลเดอร์ */
+  eventName: string | null;
   startDate: string;
   fiscalYear: number;
   imageFilename: string | null;
@@ -448,6 +451,7 @@ export async function listRecordsPendingDriveUpload(
       firstName: staff.firstName,
       lastName: staff.lastName,
       title: teacherRecords.title,
+      eventName: events.name,
       startDate: teacherRecords.startDate,
       fiscalYear: teacherRecords.fiscalYear,
       imageFilename: teacherRecords.imageFilename,
@@ -456,6 +460,8 @@ export async function listRecordsPendingDriveUpload(
     .from(teacherRecords)
     .innerJoin(staff, eq(staff.id, teacherRecords.staffId))
     .innerJoin(recordKinds, eq(recordKinds.id, teacherRecords.kindId))
+    // งานเป็นของไม่บังคับ ต้อง left join ไม่งั้นใบที่ไม่มีงานหายไปทั้งใบ
+    .leftJoin(events, eq(events.id, teacherRecords.eventId))
     .where(isNull(teacherRecords.driveFileId))
     .orderBy(teacherRecords.createdAt)
     .limit(limit);

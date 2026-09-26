@@ -73,7 +73,7 @@ if (!config.googleDrive.enabled) {
   const stored = await storeRecordFile(recordId, "small.jpg", source);
   const uploaded = await uploadRecordImage({
     fiscalYear: 2569, recordType: "development", staffId: person.id,
-    firstName: person.f, lastName: person.l, startDate: "2026-02-10",
+    firstName: person.f, lastName: person.l, eventName: null, startDate: "2026-02-10",
     title: "[IMG] ทดสอบขนาดภาพบนไดรฟ์", code: "IMGT",
     originalFilename: "small.jpg", mimeType: "image/jpeg", data: source,
   });

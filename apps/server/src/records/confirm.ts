@@ -158,6 +158,7 @@ export async function confirmDraftForTeacher(args: {
     title: draft.title,
     startDate: draft.startDate,
     recordType: draft.recordType,
+    eventName: args.eventName ?? null,
     corners: args.corners,
   }).catch(async (error: unknown) => {
     const detail = error instanceof Error ? error.message : String(error);
@@ -193,6 +194,8 @@ async function uploadToDrive(args: {
   title: string;
   startDate: string;
   recordType: string;
+  /** ชื่องานที่เพิ่งผูกให้รายการนี้ — ใบรางวัลใช้เป็นชื่อโฟลเดอร์ */
+  eventName: string | null;
   corners?: Quad;
 }): Promise<void> {
   const { draft } = args;
@@ -208,6 +211,7 @@ async function uploadToDrive(args: {
     staffId: args.staffId,
     firstName: name.firstName,
     lastName: name.lastName,
+    eventName: args.eventName,
     startDate: args.startDate,
     title: args.title,
     code: draft.code,

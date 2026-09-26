@@ -68,6 +68,7 @@ async function main(): Promise<void> {
         staffId: row.staffId,
         firstName: row.firstName,
         lastName: row.lastName,
+        eventName: row.eventName ?? null,
         startDate: row.startDate,
         title: row.title,
         // ไม่มีรหัสร่างแล้วเพราะยืนยันไปนานแล้ว ใช้ต้นของ record id แทนให้ชื่อไฟล์ไม่ซ้ำ

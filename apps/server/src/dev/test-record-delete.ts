@@ -95,7 +95,7 @@ async function main(): Promise<void> {
 
     const uploaded = await uploadRecordImage({
       fiscalYear: 2569, recordType: "development", staffId: person.id,
-      firstName: person.first, lastName: person.last,
+      firstName: person.first, lastName: person.last, eventName: null,
       startDate: "2026-02-02", title: "[DELTEST] มีไฟล์บน Drive",
       code: "DELT", originalFilename: "x.png",
       mimeType: "image/png", data: TINY_PNG,
