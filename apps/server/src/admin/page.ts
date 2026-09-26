@@ -805,7 +805,6 @@ async function show(page) {
   if (page === "taxonomy") return showTaxonomy();
   if (page === "agents") return showAgents();
   if (page === "projects") return showProjects();
-  // ยังไม่มีทางเข้าจากเมนู เก็บไว้ให้เปิดกลับได้ทันทีเมื่อต้องการ
   if (page === "templates") return showTemplates();
   return showHome();
 }
@@ -1114,6 +1113,10 @@ async function showHome() {
     + '<button class="gate" data-go="hr" style="margin-bottom:16px">'
     + "<b>ระบบบริหารงานบุคคล</b>"
     + "<span>ทะเบียนบุคลากร · การลงเวลาปฏิบัติราชการ · การพัฒนาตนเองและวิชาชีพ</span>"
+    + "</button>"
+    + '<button class="gate" data-go="templates" style="margin-bottom:16px">'
+    + "<b>ข้อความตอบกลับไลน์</b>"
+    + "<span>ถ้อยคำที่เซิร์ฟเวอร์ตอบครู · ปิดเปิดได้รายข้อความ เมื่อตั้งตอบอัตโนมัติใน OA Manager ซ้ำกัน</span>"
     + "</button>"
     + '<div class="panel" style="margin-bottom:16px">'
     + '<div class="panel-h">การเชื่อมต่อ</div>'
