@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { registerAdminRoutes } from "../admin/routes.js";
 import { config } from "../config.js";
 import { registerLineRoutes } from "../line/routes.js";
+import { registerReportRoutes } from "../reports/routes.js";
 import { registerTeacherRoutes } from "../teacher/routes.js";
 import { hasApiKey } from "../model/router.js";
 import { registerAgentRoutes } from "./agents.js";
@@ -39,6 +40,8 @@ export async function buildServer(): Promise<FastifyInstance> {
   await registerLineRoutes(app);
   await registerAdminRoutes(app);
   await registerTeacherRoutes(app);
+  // ทางดาวน์โหลดรายงานอยู่นอกหน้าครู — เปิดจากคอมที่ไม่มีคุกกี้ของ LIFF ได้
+  await registerReportRoutes(app);
 
   return app;
 }

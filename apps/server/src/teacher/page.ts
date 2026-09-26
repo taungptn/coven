@@ -103,6 +103,9 @@ const HTML = String.raw`<!doctype html>
   .btn.ghost { background: none; color: var(--soft); border-color: var(--line); }
   .btn.quiet { background: none; border-color: transparent; color: var(--danger); font-size: 14px; padding: 8px; width: 100%; margin-top: 6px; }
   .btn:disabled { opacity: .55; }
+  .ticks { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+  .tick { display: flex; align-items: center; gap: 10px; font-size: 15px; cursor: pointer; }
+  .tick input { width: 19px; height: 19px; accent-color: var(--brand); }
 
   .log { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
   .log-item { display: grid; grid-template-columns: 9px 1fr; gap: 10px; font-size: 12.5px; }
@@ -239,7 +242,13 @@ async function showList() {
     /* ไม่มีปุ่มเปิดฟอร์มรายงานที่นี่ — หน้านี้มีหน้าที่เดียวคือตรวจและแก้ของที่มีอยู่แล้ว
        ทางเข้าฟอร์มอยู่ที่ปุ่มบนเมนูลัดทางเดียว (ดู actionFor ใน line/rich-menu.ts)
        สองงานนี้แยกปุ่มกันบนเมนูอยู่แล้ว ใส่ซ้ำตรงนี้มีแต่ทำให้ครูสับสนว่าต่างกันตรงไหน */
-    (data.editable ? "" : '<div class="note">ปีงบที่ผ่านไปแล้ว เปิดดูได้อย่างเดียว แก้ไขและลบไม่ได้</div>');
+    (data.editable ? "" : '<div class="note">ปีงบที่ผ่านไปแล้ว เปิดดูได้อย่างเดียว แก้ไขและลบไม่ได้</div>') +
+    /* ทางเข้าหน้าสร้างรายงาน — ที่นี่ที่เดียว เพราะปุ่มบนเมนูลัดเต็มทั้งห้าช่องแล้ว */
+    '<button class="btn ghost" id="mkdoc" style="width:100%;margin-top:18px">สร้างรายงานเป็นไฟล์ Word</button>';
+
+  document.getElementById("mkdoc").onclick = function () {
+    showMakeDoc().catch(function (err) { fatal(err.message); });
+  };
 
   if (state.me.admin) {
     document.getElementById("who").onchange = function (e) {
@@ -707,6 +716,113 @@ function reportBootError(stage, message) {
   } catch (err) { /* ไม่มีอะไรให้ทำต่อ */ }
 }
 
+/**
+ * หน้าสร้างรายงานเป็นไฟล์ Word
+ *
+ * ครูเลือกช่วงเวลา ขอบเขต และหมวด แล้วกดสั่ง — เซิร์ฟเวอร์ตอบกลับทันทีแล้วไป
+ * ทำต่อเบื้องหลัง ลิงก์ตามไปหาในแชท ครูปิดหน้านี้ได้เลยไม่ต้องรอ
+ *
+ * **หมวด "ไปราชการ" ไม่มีให้เลือก** เพราะถูกนับรวมอยู่ในการพัฒนาตนเองแล้ว
+ * ตามที่เจ้าของระบบกำหนด — ให้เลือกแยกมีแต่ทำให้ครูสงสัยว่าต้องติ๊กอันไหน
+ */
+async function showMakeDoc() {
+  app.innerHTML = '<p class="muted">กำลังโหลดตัวเลือก…</p>';
+  var opt = await api("/report-options");
+
+  var yearOptions = opt.years.map(function (y) {
+    return '<option value="' + y + '"' + (y === opt.current.fiscalYear ? " selected" : "") + ">พ.ศ. " + y + "</option>";
+  }).join("");
+
+  function optionsOf(list, selected) {
+    return list.map(function (item) {
+      return '<option value="' + item.id + '"' + (item.id === selected ? " selected" : "") + ">" + esc(item.name) + "</option>";
+    }).join("");
+  }
+
+  app.innerHTML =
+    '<button class="back" id="back">‹ กลับ</button>' +
+    "<h2>สร้างรายงานเป็นไฟล์ Word</h2>" +
+    '<div class="field"><label>ช่วงเวลา</label><select id="half">' +
+    '<option value="all">ทั้งปีงบประมาณ</option>' +
+    '<option value="h1">ตุลาคม – มีนาคมปีถัดไป</option>' +
+    '<option value="h2">เมษายน – 30 กันยายน</option>' +
+    "</select></div>" +
+    '<div class="field"><label>ปีงบประมาณ</label><select id="year">' + yearOptions + "</select></div>" +
+    '<div class="field"><label>สร้างรายงานของ</label><select id="scope">' +
+    '<option value="school">ทั้งโรงเรียน</option>' +
+    '<option value="subjectGroup">ทั้งกลุ่มสาระ</option>' +
+    '<option value="staff">เลือกชื่อครู</option>' +
+    "</select></div>" +
+    '<div class="field" id="pickWrap" style="display:none"><label id="pickLabel">เลือก</label>' +
+    '<select id="pick"></select></div>' +
+    '<div class="ticks">' +
+    '<label class="tick"><input type="checkbox" id="s_dev" checked>รายงานการพัฒนาตนเอง</label>' +
+    '<label class="tick"><input type="checkbox" id="s_honor" checked>รางวัลและเชิดชูเกียรติ</label>' +
+    "</div>" +
+    '<div id="msg"></div>' +
+    '<button class="btn" id="make" style="width:100%">สร้างรายงาน</button>';
+
+  var scope = document.getElementById("scope");
+  var pickWrap = document.getElementById("pickWrap");
+  var pick = document.getElementById("pick");
+
+  /* ช่องที่สองเปลี่ยนตามช่องแรก — ทั้งโรงเรียนไม่ต้องเลือกอะไรต่อ */
+  function syncPick() {
+    if (scope.value === "school") {
+      pickWrap.style.display = "none";
+      return;
+    }
+    pickWrap.style.display = "";
+    if (scope.value === "subjectGroup") {
+      document.getElementById("pickLabel").textContent = "กลุ่มสาระ";
+      pick.innerHTML = optionsOf(opt.subjectGroups, null);
+    } else {
+      document.getElementById("pickLabel").textContent = "ชื่อครู";
+      pick.innerHTML = optionsOf(opt.staff, opt.me);
+    }
+  }
+  scope.onchange = syncPick;
+  syncPick();
+
+  document.getElementById("back").onclick = function () {
+    showList().catch(function (err) { fatal(err.message); });
+  };
+
+  document.getElementById("make").onclick = async function () {
+    var sections = [];
+    if (document.getElementById("s_dev").checked) sections.push("development");
+    if (document.getElementById("s_honor").checked) sections.push("honor");
+    if (sections.length === 0) {
+      say("ติ๊กอย่างน้อยหนึ่งหมวดก่อนครับ", true);
+      return;
+    }
+
+    var button = document.getElementById("make");
+    button.disabled = true;
+    button.textContent = "กำลังสั่ง…";
+    try {
+      await api("/report", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          fiscalYear: Number(document.getElementById("year").value),
+          half: document.getElementById("half").value,
+          scopeKind: scope.value,
+          scopeId: scope.value === "school" ? undefined : Number(pick.value),
+          sections: sections
+        })
+      });
+      /* บอกให้ชัดว่าไม่ต้องรอหน้านี้ — ไม่งั้นครูจะนั่งจ้องจอจนคิดว่าระบบค้าง */
+      say("รับคำสั่งแล้วครับ กำลังสร้างอยู่ — ลิงก์จะส่งไปให้ในแชทเมื่อเสร็จ ปิดหน้านี้ได้เลย");
+      button.textContent = "สั่งสร้างอีกครั้ง";
+    } catch (err) {
+      say(err.message, true);
+      button.textContent = "สร้างรายงาน";
+    }
+    button.disabled = false;
+  };
+}
+
 async function boot() {
   var stage = "เริ่มต้น";
   try {
@@ -743,7 +859,12 @@ async function boot() {
      * ต้องตรงกับที่ตั้งไว้ใน console ของ LINE ซึ่งโค้ดเปลี่ยนให้เองไม่ได้
      * (ดูคำเตือนใน teacher/routes.ts) เพิ่ม path เมื่อไหร่ก็ต้องไปตั้งฝั่งนั้นด้วยทุกครั้ง
      */
-    if (new URLSearchParams(location.search).get("view") === "report") {
+    var view = new URLSearchParams(location.search).get("view");
+    if (view === "makedoc") {
+      await showMakeDoc();
+      return;
+    }
+    if (view === "report") {
       // ไม่วาดหน้ารายการก่อน — ครูจะเห็นรายการแวบหนึ่งแล้วโดนทับด้วยฟอร์ม
       // ปุ่มย้อนกลับในฟอร์มเรียก showList เองอยู่แล้ว ซึ่งดึงข้อมูลสดตอนนั้น
       showReport();

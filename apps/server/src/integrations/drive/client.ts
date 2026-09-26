@@ -411,6 +411,30 @@ export class GoogleDriveClient {
    * ลงถังขยะเหมาะกว่าอยู่แล้ว — ไฟล์หายจากโฟลเดอร์ทันที Google เก็บกวาดเองใน ๓๐ วัน
    * และถ้าเจ้าของระบบกดลบผิดรายการ ยังกู้คืนจากถังขยะได้
    */
+  /**
+   * โหลดไฟล์กลับลงมาเป็นไบต์
+   *
+   * จำเป็นเพราะสำเนาบนดิสก์ถูกลบทิ้งทันทีหลังอัปขึ้น Drive สำเร็จ
+   * (ดู discardLocalCopy) รูปทุกใบจึงอยู่บน Drive ที่เดียว การทำรายงานที่มีรูป
+   * ต้องดึงกลับมาทุกครั้ง — คืน undefined เมื่อไฟล์หาย ไม่โยนทิ้ง เพราะรายงาน
+   * ที่ขาดรูปไปใบหนึ่งยังใช้ได้ ส่วนรายงานที่สร้างไม่สำเร็จทั้งฉบับใช้ไม่ได้เลย
+   */
+  async downloadFile(fileId: string): Promise<Buffer | undefined> {
+    const token = await this.accessToken();
+    const url = `${FILES_URL}/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
+    const response = await fetch(url, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (response.status === 404 || response.status === 403) return undefined;
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new Error(
+        `โหลดไฟล์จาก Drive ไม่สำเร็จ (HTTP ${response.status}): ${detail.slice(0, 200)}`,
+      );
+    }
+    return Buffer.from(await response.arrayBuffer());
+  }
+
   async trashFile(fileId: string): Promise<void> {
     const token = await this.accessToken();
     const url = `${FILES_URL}/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=id`;

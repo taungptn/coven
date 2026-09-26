@@ -161,6 +161,26 @@ export const agentVersions = pgTable(
   (table) => [index("agent_versions_agent_idx").on(table.agentId, table.createdAt)],
 );
 
+/**
+ * ไฟล์รายงาน .docx ที่สร้างตามคำขอ — อยู่ได้ ๓ วันแล้วถูกลบทั้งแถวและทั้งไฟล์
+ *
+ * ต้องมีตารางจริง ไม่ใช่วางไฟล์ไว้เฉย ๆ เพราะลิงก์ต้องเดาไม่ได้และหมดอายุได้
+ * อ้างด้วยชื่อไฟล์ตรง ๆ เมื่อไหร่ คนที่เคยได้ลิงก์หนึ่งครั้งก็เดาของคนอื่นได้
+ */
+export const reportFiles = pgTable(
+  "report_files",
+  {
+    token: text("token").primaryKey(),
+    filename: text("filename").notNull(),
+    storagePath: text("storage_path").notNull(),
+    sizeBytes: integer("size_bytes").notNull().default(0),
+    requestedByStaffId: integer("requested_by_staff_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("report_files_expires_idx").on(table.expiresAt)],
+);
+
 /** เนื้อไฟล์สกิลที่ถูกแก้จากหน้าเว็บ — เอเจ้นท์แก้ของตัวเองไม่ได้ มีแต่เจ้าของระบบ */
 export const skillOverrides = pgTable("skill_overrides", {
   name: text("name").primaryKey(),

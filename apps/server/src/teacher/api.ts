@@ -1,6 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
+import { currentPeriod } from "../db/admin.js";
+import { listStaffForPicker, listSubjectGroups } from "../db/reports.js";
+import { runReport } from "../reports/run.js";
+
 import { config } from "../config.js";
 import { RECORD_TYPES } from "../db/record-types.js";
 import { createRecord, recordForUpload, setRecordImage, suggest } from "../db/admin.js";
@@ -245,6 +249,72 @@ export async function registerTeacherApi(app: FastifyInstance): Promise<void> {
       years: years.includes(current) ? years : [current, ...years],
       kinds,
     });
+  });
+
+  /**
+   * ตัวเลือกของหน้าสร้างรายงาน — ปีงบ · กลุ่มสาระ · รายชื่อครู
+   *
+   * **รายชื่อครูทั้งโรงเรียนเปิดให้ทุกคนเห็น ตามที่เจ้าของระบบตัดสินใจ**
+   * ต่างจากส่วนอื่นของหน้าครูที่เห็นได้เฉพาะของตัวเอง — เหตุผลอยู่ใน CLAUDE.md
+   */
+  app.get("/api/me/report-options", async (request, reply) => {
+    const staffId = requireTeacher(request, reply);
+    if (staffId === undefined) return reply;
+
+    const period = currentPeriod();
+    const [groups, people] = await Promise.all([listSubjectGroups(), listStaffForPicker()]);
+    return reply.send({
+      current: period,
+      // ย้อนหลังได้ห้าปีงบ พอสำหรับงานประเมินทุกแบบที่โรงเรียนใช้
+      years: Array.from({ length: 5 }, (_, i) => period.fiscalYear - i),
+      subjectGroups: groups,
+      staff: people,
+      me: staffId,
+    });
+  });
+
+  /**
+   * สั่งสร้างรายงาน — ตอบกลับทันที แล้วไปทำต่อเบื้องหลัง
+   *
+   * รายงานทั้งโรงเรียนต้องโหลดรูปจาก Drive ทีละใบเป็นร้อยใบ กินเวลาเป็นนาที
+   * นานเกินกว่าคำขอ HTTP จะรอไหว ครูกดแล้วปิดหน้าไปได้เลย ลิงก์ตามไปในแชทเอง
+   */
+  app.post("/api/me/report", async (request, reply) => {
+    const staffId = requireTeacher(request, reply);
+    if (staffId === undefined) return reply;
+
+    const parsed = z
+      .object({
+        fiscalYear: z.coerce.number().int().min(2500).max(2700),
+        half: z.enum(["all", "h1", "h2"]),
+        scopeKind: z.enum(["school", "subjectGroup", "staff"]),
+        scopeId: z.coerce.number().int().positive().optional(),
+        sections: z.array(z.enum(["development", "honor"])).min(1),
+      })
+      .safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "ตัวเลือกไม่ครบ กรุณาเลือกให้ครบทุกช่อง" });
+    }
+    const input = parsed.data;
+    if (input.scopeKind !== "school" && input.scopeId === undefined) {
+      return reply.code(400).send({ error: "ยังไม่ได้เลือกกลุ่มสาระหรือชื่อครู" });
+    }
+
+    /**
+     * ไม่ await — ตั้งใจปล่อยให้ทำต่อหลังตอบกลับไปแล้ว
+     *
+     * ความผิดพลาดทั้งหมดถูกจับไว้ข้างใน runReport แล้วแจ้งครูทางแชท
+     * จึงไม่มีทางที่ promise นี้จะ reject ออกมาลอย ๆ
+     */
+    void runReport({
+      fiscalYear: input.fiscalYear,
+      half: input.half,
+      scope: { kind: input.scopeKind, id: input.scopeId },
+      sections: input.sections,
+      requestedByStaffId: staffId,
+    });
+
+    return reply.send({ ok: true });
   });
 
   app.get("/api/me/records", async (request, reply) => {

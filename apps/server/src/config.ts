@@ -42,6 +42,13 @@ const envSchema = z.object({
   DISCORD_CHANNEL_LOGS: optionalString,
   DISCORD_CHANNEL_WEB_MONITOR: optionalString,
   DISCORD_CHANNEL_LINE: optionalString,
+  /**
+   * ที่อยู่สาธารณะของระบบ — ใช้ประกอบลิงก์ที่ส่งออกไปทาง LINE
+   *
+   * ตั้งค่าเริ่มต้นไว้เลยเพราะโดเมนตายตัวมาตั้งแต่ต้น และการลืมตั้งค่านี้
+   * ทำให้ลิงก์ที่ส่งหาครูพังทั้งหมดโดยที่ระบบไม่ฟ้องอะไรสักคำ
+   */
+  PUBLIC_BASE_URL: z.string().default("https://ai.taungs.com"),
   MYOFFICE_BASE_URL: z.string().default("https://myoffice-mpp3.org"),
   MYOFFICE_USER: optionalString,
   MYOFFICE_PASSWORD: optionalString,
@@ -228,6 +235,7 @@ export const config = {
       .map((value) => Number(value.trim()))
       .filter((value) => Number.isInteger(value) && value > 0),
   },
+  publicBaseUrl: env.PUBLIC_BASE_URL.replace(/\/+$/, ""),
   admin: {
     /**
      * ไม่ตั้งรหัสผ่าน = ปิดหน้า dashboard ทั้งหมด

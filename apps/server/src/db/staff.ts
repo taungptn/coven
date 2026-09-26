@@ -215,6 +215,22 @@ export async function findLinkedStaff(
 }
 
 /** ครูคนนี้มีบัญชี LINE ผูกอยู่แล้วหรือยัง — ใช้กันคนอื่นสวมรอย */
+/**
+ * หา LINE user id จากรหัสครู — ทางกลับของ findLinkedStaff
+ *
+ * ใช้ตอนที่งานเริ่มจากหน้าเว็บแต่ต้องส่งผลกลับเข้าแชท (เช่นลิงก์รายงานที่สร้างเสร็จ)
+ * เซสชันของหน้าครูเก็บแค่ staffId ไว้ ไม่เก็บ LINE user id เพราะไม่เคยต้องใช้
+ * คืน undefined เมื่อครูยังไม่ได้ผูกบัญชี ซึ่งเป็นเรื่องปกติ ไม่ใช่ความผิดพลาด
+ */
+export async function lineUserIdOfStaff(staffId: number): Promise<string | undefined> {
+  const [row] = await db
+    .select({ lineUserId: staffLineAccounts.lineUserId })
+    .from(staffLineAccounts)
+    .where(and(eq(staffLineAccounts.staffId, staffId), eq(staffLineAccounts.isActive, true)))
+    .limit(1);
+  return row?.lineUserId;
+}
+
 export async function isStaffAlreadyLinked(staffId: number): Promise<boolean> {
   const [row] = await db
     .select({ lineUserId: staffLineAccounts.lineUserId })
