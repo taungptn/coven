@@ -7,8 +7,9 @@
  * เหตุผลที่ไม่ปล่อยให้ข้อความวิ่งเข้าโมเดล: หนึ่งข้อความราคาเท่ากับการอ่านเกียรติบัตร
  * ทั้งใบ ($0.017 จากตัวเลขจริงใน model_usage) คูณครู ๔๙ คนคือเงินที่เสียไปเปล่า ๆ
  */
-import { getTemplate } from "../db/templates.js";
+import { getReply } from "../db/templates.js";
 
-export function handleTeacherText(): Promise<string> {
-  return getTemplate("out_of_scope");
+/** คืน undefined เมื่อเจ้าของระบบปิดข้อความนี้ไว้ — แปลว่าอย่าตอบอะไรเลย */
+export function handleTeacherText(): Promise<string | undefined> {
+  return getReply("out_of_scope");
 }

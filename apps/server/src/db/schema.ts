@@ -716,6 +716,11 @@ export const messageTemplates = pgTable("message_templates", {
     .notNull()
     .defaultNow(),
   updatedBy: text("updated_by"),
+  /**
+   * ปิดการตอบข้อความนี้ — ใช้เมื่อ LINE ตอบอัตโนมัติแทนแล้ว (ตั้งใน OA Manager)
+   * ไม่งั้นครูได้คำตอบสองครั้งต่อการพิมพ์หนึ่งครั้ง
+   */
+  enabled: boolean("enabled").notNull().default(true),
 });
 
 export type MonitoredDocumentRow = typeof monitoredDocuments.$inferSelect;

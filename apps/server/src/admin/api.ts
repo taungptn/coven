@@ -74,7 +74,9 @@ import {
   isTemplateKey,
   listTemplates,
   resetTemplate,
+  canDisableTemplate,
   setTemplate,
+  setTemplateEnabled,
 } from "../db/templates.js";
 import { checkPassword, clearSessionCookie, requireAdmin, setSessionCookie } from "./auth.js";
 
@@ -867,12 +869,36 @@ export async function registerAdminApi(app: FastifyInstance): Promise<void> {
       if (!isTemplateKey(key)) {
         return reply.code(404).send({ error: "ไม่รู้จักข้อความนี้" });
       }
-      const parsed = z.object({ body: z.string().min(1).max(4000) })
+      const parsed = z
+        .object({
+          body: z.string().min(1).max(4000).optional(),
+          enabled: z.boolean().optional(),
+        })
         .safeParse(request.body ?? {});
       if (!parsed.success) {
         return reply.code(400).send({ error: "ข้อความต้องไม่ว่างและยาวไม่เกิน 4000 ตัวอักษร" });
       }
-      await setTemplate(key, parsed.data.body, "admin");
+
+      if (parsed.data.enabled !== undefined) {
+        /**
+         * ปิดได้เฉพาะข้อความที่ "ไม่ตอบก็ไม่พัง"
+         *
+         * ข้อความของการผูกบัญชีหรือผลการอ่านเกียรติบัตร ถ้าเงียบแล้วครูจะไม่รู้
+         * ว่าเกิดอะไรขึ้นและไม่มีทางรู้ว่าต้องทำอะไรต่อ — กันไว้ในโค้ด ไม่ใช่
+         * แค่ซ่อนปุ่มในหน้าเว็บ เพราะใครก็ยิง API ตรงได้
+         */
+        if (!canDisableTemplate(key)) {
+          return reply.code(400).send({
+            error: "ข้อความนี้ปิดไม่ได้ — ครูจะไม่รู้ว่าเกิดอะไรขึ้นและต้องทำอะไรต่อ",
+          });
+        }
+        await setTemplateEnabled(key, parsed.data.enabled, "admin");
+      }
+
+      if (parsed.data.body !== undefined) {
+        await setTemplate(key, parsed.data.body, "admin");
+      }
+
       return reply.send({ ok: true });
     },
   );

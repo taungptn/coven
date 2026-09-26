@@ -213,6 +213,9 @@ export const ADMIN_HTML = String.raw`<!doctype html>
   .tpl { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
     padding: 14px 16px; margin-bottom: 12px; }
   .tpl h3 { margin: 0 0 2px; font-size: 15px; }
+  /* ข้อความที่ปิดอยู่ต้องดูออกตั้งแต่กวาดตา ไม่ใช่ต้องอ่านป้ายทีละอัน */
+  .tpl.off { opacity: .62; border-style: dashed; }
+  .pill.off { background: var(--danger); color: #fff; }
   /* แฮชแท็กเป็นแคปซูลสี — สีมาจากชื่อแท็ก แท็กเดียวกันจึงได้สีเดิมทุกที่ */
   .tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 11px;
     border-radius: 20px; font-size: 13px; border: 0; font: inherit; line-height: 1.5; }
@@ -2567,17 +2570,37 @@ async function showTemplates() {
   const rows = await api("/templates");
   $("#main").innerHTML =
     '<p class="muted" style="margin-top:0">ข้อความที่ครูเห็นทาง LINE แก้แล้วมีผลทันที ไม่ต้องรีสตาร์ตระบบ<br>'
-    + "ส่วนที่อยู่ในวงเล็บปีกกา เช่น {{ชื่อครู}} ระบบจะแทนค่าให้เอง อย่าลบทิ้ง</p>"
+    + "ส่วนที่อยู่ในวงเล็บปีกกา เช่น {{ชื่อครู}} ระบบจะแทนค่าให้เอง อย่าลบทิ้ง<br>"
+    + "<b>ปิด</b> = เซิร์ฟเวอร์ไม่ตอบข้อความนั้นเลย ใช้เมื่อย้ายไปให้ LINE "
+    + "ตอบอัตโนมัติแทน (ตั้งใน OA Manager) ไม่งั้นครูได้คำตอบสองครั้ง</p>"
     + rows.map((r, i) =>
-        '<div class="tpl"><h3>' + esc(r.label) + "</h3>"
+        '<div class="tpl' + (r.enabled ? "" : " off") + '"><h3>' + esc(r.label) + "</h3>"
         + '<p class="muted" style="margin:0 0 8px">' + esc(r.key)
-        + (r.isDefault ? "" : ' · <span class="pill">แก้ไขแล้ว</span>') + "</p>"
+        + (r.isDefault ? "" : ' · <span class="pill">แก้ไขแล้ว</span>')
+        + (r.enabled ? "" : ' · <span class="pill off">ปิดอยู่ — ไม่ตอบ</span>') + "</p>"
         + '<textarea data-i="' + i + '">' + esc(r.body) + "</textarea>"
-        + '<div style="display:flex;gap:8px;margin-top:8px;align-items:center">'
+        + '<div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">'
         + '<button class="btn sm" data-save="' + i + '">บันทึก</button>'
         + (r.isDefault ? "" : '<button class="btn ghost sm" data-reset="' + i + '">คืนค่าเริ่มต้น</button>')
+        /* ข้อความที่ปิดไม่ได้ ไม่ต้องมีปุ่มให้กดแล้วเจอ error — บอกเหตุผลไปเลย */
+        + (r.canDisable
+            ? '<button class="btn ghost sm" data-toggle="' + i + '">'
+              + (r.enabled ? "ปิดการตอบ" : "เปิดการตอบ") + "</button>"
+            : '<span class="muted" style="font-size:12px">ปิดไม่ได้ — ครูจะไม่รู้ว่าต้องทำอะไรต่อ</span>')
         + '<span class="muted" data-msg="' + i + '"></span></div></div>')
       .join("");
+
+  for (const b of document.querySelectorAll("[data-toggle]"))
+    b.onclick = async () => {
+      const row = rows[b.dataset.toggle];
+      try {
+        await api("/templates/" + row.key,
+          { method: "PATCH", body: JSON.stringify({ enabled: !row.enabled }) });
+        showTemplates();
+      } catch (err) {
+        document.querySelector('[data-msg="' + b.dataset.toggle + '"]').textContent = err.message;
+      }
+    };
 
   for (const b of document.querySelectorAll("[data-save]"))
     b.onclick = async () => {

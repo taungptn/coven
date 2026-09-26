@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { fiscalYear, findSavedRecordByImage, thaiDate } from "../db/records.js";
 import { addTaskEvent, addTaskFile, createTask } from "../db/repo.js";
 import { deactivateLineAccount, findLinkedStaff } from "../db/staff.js";
-import { getTemplate, type TemplateKey } from "../db/templates.js";
+import { getReply, getTemplate, type TemplateKey } from "../db/templates.js";
 import { reportLineActivity } from "../discord/notify.js";
 import { enqueueTask } from "../queue/index.js";
 import { guessMimeType, storeTaskFile } from "../storage/files.js";
@@ -240,13 +240,24 @@ async function handlePostback(
 
   // ยังไม่ผูกบัญชี = ยังไม่รู้ว่าใครกด ต้องผูกก่อนเหมือนทางอื่นทุกทาง
   const linked = await findLinkedStaff(userId);
-  const message: LineOutgoingMessage = !linked
-    ? { type: "text", text: await askName() }
-    : action === "gallery"
-      ? await galleryMessage()
-      : { type: "text", text: await getTemplate(MENU_TEMPLATES[action]) };
+  if (!linked) {
+    await deps.reply(event.replyToken, [{ type: "text", text: await askName() }]);
+    return;
+  }
 
-  await deps.reply(event.replyToken, [message]);
+  if (action === "gallery") {
+    await deps.reply(event.replyToken, [await galleryMessage()]);
+    return;
+  }
+
+  /**
+   * ปิดข้อความของปุ่มนี้ไว้ = ไม่ตอบอะไรเลย ไม่ใช่ตอบด้วยข้อความว่าง
+   * ใช้เมื่อย้ายไปให้ LINE ตอบอัตโนมัติแทน ไม่งั้นครูได้คำตอบสองครั้ง
+   */
+  const text = await getReply(MENU_TEMPLATES[action]);
+  if (!text) return;
+
+  await deps.reply(event.replyToken, [{ type: "text", text }]);
 }
 
 async function handleMessage(
@@ -258,9 +269,8 @@ async function handleMessage(
   if (!message || !event.replyToken) return;
 
   if (message.type !== "text" && message.type !== "image") {
-    await deps.reply(event.replyToken, [
-      { type: "text", text: await getTemplate("unsupported_message") },
-    ]);
+    const notice = await getReply("unsupported_message");
+    if (notice) await deps.reply(event.replyToken, [{ type: "text", text: notice }]);
     return;
   }
 
@@ -289,9 +299,17 @@ async function handleMessage(
     return;
   }
 
-  await deps.reply(event.replyToken, [
-    { type: "text", text: await handleTeacherText() },
-  ]);
+  /**
+   * ครูพิมพ์ข้อความอื่นเข้ามา — ปิดข้อความนี้ไว้ก็เงียบไปเลย
+   *
+   * นี่คือตัวที่ชนกับ "ตอบกลับอัตโนมัติ" ของ LINE บ่อยที่สุด เพราะคำหลักที่ตั้งไว้
+   * ใน OA Manager ก็เป็นข้อความธรรมดาที่วิ่งมาถึงเราด้วย ครูจึงได้ทั้งคำตอบของ
+   * LINE และของเราพร้อมกัน
+   */
+  const fallback = await handleTeacherText();
+  if (!fallback) return;
+
+  await deps.reply(event.replyToken, [{ type: "text", text: fallback }]);
 }
 
 
