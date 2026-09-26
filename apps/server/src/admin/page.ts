@@ -2492,6 +2492,10 @@ function taxEdit(kind, row) {
           + esc(dateToInput(row.endDate)) + '"></div></div>'
           + '<p class="muted" style="margin:-6px 0 12px;font-size:12px">'
           + "พิมพ์ได้ทั้ง พ.ศ. และ ค.ศ. เช่น 24/07/2569 หรือ 2026-07-24</p>"
+          /* เลือกจากรายการ ไม่ให้พิมพ์เอง — พิมพ์ผิดตัวเดียวได้งานใหม่ที่ซ้ำกับของเดิม */
+          + '<div class="field"><label>อยู่ใต้งาน</label>'
+          + '<select id="tdEvent" disabled>'
+          + '<option value="">กำลังโหลดรายชื่องาน…</option></select></div>'
         : "")
     + '<div class="field"><label>แท็ก</label>'
     + '<input id="tdTags" value="' + esc((row.tags || []).map((t) => "#" + t).join(" "))
@@ -2510,6 +2514,15 @@ function taxEdit(kind, row) {
   const close = () => { dlg.close(); dlg.remove(); };
   $("#tdCancel").onclick = close;
 
+  /**
+   * รายชื่องานโหลดทีหลัง ไม่ถ่วงการเปิดกล่อง
+   *
+   * ดึงสดทุกครั้งแทนที่จะใช้ของที่หน้าโหลดไว้ เพราะรายการในหน้าถูกกรองด้วย
+   * ช่องค้นหา ถ้าหยิบมาใช้ตรง ๆ จะเลือกได้เฉพาะงานที่ตรงคำค้น ซึ่งผิด
+   * ทั้งที่จุดประสงค์คือย้ายรายการไปไว้ใต้งานอื่น
+   */
+  if (isRecord) void fillEventPicker(row.eventName || "");
+
   $("#tdSave").onclick = async () => {
     const name = $("#tdName").value.trim();
     if (!name) { $("#tdErr").textContent = "ชื่อต้องไม่ว่าง"; return; }
@@ -2523,8 +2536,16 @@ function taxEdit(kind, row) {
         const end = parseDateInput($("#tdEnd").value);
         if (start === null || start === "") { done(); $("#tdErr").textContent = "วันที่เริ่มไม่ถูกต้อง"; return; }
         if (end === null) { done(); $("#tdErr").textContent = "ถึงวันที่ไม่ถูกต้อง — เว้นว่างได้"; return; }
-        await api("/records/" + row.id, { method: "PATCH",
-          body: JSON.stringify({ title: name, startDate: start, endDate: end || null, tags }) });
+        const patch = { title: name, startDate: start, endDate: end || null, tags };
+        /**
+         * ส่งชื่องานไปเฉพาะตอนที่รายชื่อโหลดเสร็จแล้ว
+         *
+         * ไม่งั้นคนที่กดบันทึกทันทีที่กล่องเปิด จะส่งค่าว่างไป ซึ่งฝั่งเซิร์ฟเวอร์
+         * แปลว่า "ถอดออกจากงาน" — รายการหลุดจากงานโดยไม่มีใครตั้งใจ
+         */
+        const picker = $("#tdEvent");
+        if (picker && !picker.disabled) patch.eventName = picker.value;
+        await api("/records/" + row.id, { method: "PATCH", body: JSON.stringify(patch) });
         $("#taxMsg").textContent = "บันทึกแล้ว";
       } else {
         const res = await api("/taxonomy/events/" + row.id, { method: "PATCH",
@@ -2538,6 +2559,30 @@ function taxEdit(kind, row) {
       showTaxonomy();
     } catch (err) { done(); $("#tdErr").textContent = err.message; }
   };
+}
+
+/**
+ * เติมรายชื่องานลงช่องเลือกในกล่องแก้ไขรายการ
+ *
+ * งานปัจจุบันของรายการถูกใส่ไว้เสมอแม้จะไม่อยู่ในรายการที่ดึงมา — รายการที่ดึงมา
+ * เรียงตามการใช้งานและอาจถูกตัด ถ้าไม่ใส่ไว้ ช่องจะเด้งไปเป็น "ไม่อยู่ใต้งานใด"
+ * แล้วการกดบันทึกจะถอดรายการออกจากงานโดยที่คนกดไม่ได้ตั้งใจ
+ */
+async function fillEventPicker(current) {
+  const sel = $("#tdEvent");
+  if (!sel) return;
+  try {
+    const data = await api("/taxonomy");
+    const names = (data.events || []).map((e) => e.name);
+    if (current && names.indexOf(current) === -1) names.unshift(current);
+    sel.innerHTML = '<option value="">— ไม่อยู่ใต้งานใด —</option>'
+      + names.map((n) =>
+          '<option value="' + esc(n) + '"' + (n === current ? " selected" : "")
+          + ">" + esc(n) + "</option>").join("");
+    sel.disabled = false;
+  } catch (err) {
+    sel.innerHTML = '<option value="">โหลดรายชื่องานไม่สำเร็จ</option>';
+  }
 }
 
 /**
