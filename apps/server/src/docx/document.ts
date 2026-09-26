@@ -39,9 +39,12 @@ export interface DocxImage {
   height: number;
 }
 
+/** บรรทัดในช่องตาราง — สตริงเปล่าคือตัวปกติ ส่งเป็นวัตถุเมื่อต้องการตัวหนา */
+export type DocxLine = string | { text: string; bold: true };
+
 export interface DocxTableRow {
   images: DocxImage[];
-  lines: string[];
+  lines: DocxLine[];
 }
 
 export type DocxBlock =
@@ -133,7 +136,13 @@ export function buildDocxParts(blocks: DocxBlock[]): Record<string, Buffer> {
           const pictures = row.images
             .map((image) => imageParagraph(image, relationFor(image), drawingIndex++))
             .join("");
-          const text = row.lines.map((line) => paragraph(line, false, SIZE_BODY)).join("");
+          const text = row.lines
+            .map((line) =>
+              typeof line === "string"
+                ? paragraph(line, false, SIZE_BODY)
+                : paragraph(line.text, true, SIZE_BODY),
+            )
+            .join("");
           return "<w:tr>" + cell(COL_IMAGE, pictures) + cell(COL_TEXT, text) + "</w:tr>";
         })
         .join("");

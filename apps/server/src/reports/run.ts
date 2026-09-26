@@ -83,7 +83,7 @@ export async function runReport(request: ReportRequest): Promise<void> {
       `รายงานของ ${label} พร้อมแล้วครับ\n`
         + `${sections} · ${records.length} รายการ\n\n`
         + `${url}\n\n`
-        + "ลิงก์ใช้ได้ 3 วัน เปิดจากคอมได้ครับ",
+        + "ลิงก์ใช้ได้ 24 ชั่วโมง เปิดจากคอมได้ครับ",
     );
   } catch (error) {
     console.error("[report] สร้างรายงานไม่สำเร็จ:", error);

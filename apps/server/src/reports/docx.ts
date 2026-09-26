@@ -7,7 +7,13 @@ import {
   type ReportRecord,
   type ReportSection,
 } from "../db/reports.js";
-import { buildDocx, type DocxBlock, type DocxImage, type DocxTableRow } from "../docx/document.js";
+import {
+  buildDocx,
+  type DocxBlock,
+  type DocxImage,
+  type DocxLine,
+  type DocxTableRow,
+} from "../docx/document.js";
 import { getDriveClient } from "../integrations/drive/client.js";
 
 /**
@@ -125,13 +131,29 @@ export async function reportBlocks(
   return blocks;
 }
 
-/** คอลัมน์ขวา — วันที่ · ชื่อรายการ · ชื่องาน (ถ้ามี) · หน่วยงาน · สถานที่ */
-function linesFor(record: ReportRecord): string[] {
-  const lines = [record.dateText?.trim() || thaiDate(record.startDate), record.title];
-  if (record.eventName) lines.push("งาน: " + record.eventName);
-  if (record.organizer) lines.push(record.organizer);
+/** คอลัมน์ขวา — วันที่ · ชื่อรายการ (ตัวหนา) · ชื่องาน · หน่วยงาน · สถานที่ */
+function linesFor(record: ReportRecord): DocxLine[] {
+  const lines: DocxLine[] = [
+    "วันที่ " + (record.dateText?.trim() || thaiDate(record.startDate)),
+    { text: titleOf(record), bold: true },
+  ];
+  if (record.eventName) lines.push(record.eventName);
+  if (record.organizer) lines.push("โดย " + record.organizer);
   if (record.venue) lines.push(record.venue);
-  return lines.filter((line) => line.trim().length > 0);
+  return lines;
+}
+
+/**
+ * ชื่อรายการที่จะพิมพ์ — หมวดรางวัลนำหน้าด้วยคำว่า "รางวัล"
+ *
+ * **เติมเฉพาะใบที่ยังไม่ได้ขึ้นต้นด้วยคำนี้อยู่แล้ว** ชื่อที่น้องมุดสังอ่านมาจากใบ
+ * ส่วนใหญ่ขึ้นต้นว่า "รางวัลชนะเลิศ…" อยู่แล้ว เติมทื่อ ๆ จะได้ "รางวัลรางวัลชนะเลิศ"
+ * ซึ่งเห็นแล้วรู้ทันทีว่าเครื่องทำ ไม่ใช่คนทำ
+ */
+function titleOf(record: ReportRecord): string {
+  const title = record.title.trim();
+  if (record.section !== "honor") return title;
+  return title.startsWith("รางวัล") ? title : "รางวัล" + title;
 }
 
 /**

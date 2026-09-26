@@ -45,6 +45,11 @@ const HTML = String.raw`<!doctype html>
   .totals { display: flex; gap: 18px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
   .totals b { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .totals span { font-size: 11.5px; color: var(--faint); margin-left: 5px; }
+  /* ดันปุ่มไปชิดขวาสุดของแถว ซึ่งเป็นขอบเดียวกับช่องเลือกปีที่อยู่บรรทัดบน
+     เพราะทั้งสองอยู่ในกรอบ #app เดียวกันที่มี padding เท่ากันสองข้าง */
+  .totals .mk { margin-left: auto; border: 1px solid var(--line); background: var(--paper);
+    color: var(--brand); font-weight: 600; font-size: 13px; border-radius: 8px;
+    padding: 6px 12px; cursor: pointer; white-space: nowrap; align-self: center; }
 
   .chips { display: flex; gap: 7px; flex-wrap: wrap; margin: 12px 0; }
   .chip { font-size: 12px; padding: 4px 11px; border-radius: 20px; border: 1px solid var(--line); color: var(--soft); background: none; cursor: pointer; }
@@ -230,9 +235,11 @@ async function showList() {
     '<div class="who"><span class="who-left"><img src="/liff/moodsan.png" alt="">' +
     '<span class="name">' + esc(data.ownerName || state.me.name) + "</span></span>" +
     '<select id="year">' + yearOptions + "</select></div>" +
+    /* ไม่มีตัวนับชั่วโมงแล้ว — ชั่วโมงมีความหมายเฉพาะสายอบรม พอรวมทุกหมวด
+       เข้าด้วยกันมันเลยไม่ได้บอกอะไรที่ใช้ตัดสินใจได้จริง */
     '<div class="totals"><span><b>' + s.records + '</b><span>รายการ</span></span>' +
-    "<span><b>" + s.hours + '</b><span>ชั่วโมง</span></span>' +
-    "<span><b>" + (s.byType.honor || 0) + '</b><span>รางวัล</span></span></div>' +
+    "<span><b>" + (s.byType.honor || 0) + '</b><span>รางวัล</span></span>' +
+    '<button class="mk" id="mkdoc">สร้างรายงาน</button></div>' +
     '<div class="chips">' + chips + "</div>" +
     (shown.length ? '<div class="rows">' + rows + "</div>" :
       '<div class="empty"><img src="/liff/moodsan.png" alt="">ยังไม่มีรายการในปีงบนี้<br>ส่งเกียรติบัตรเข้ามาทางแชทได้เลยครับ</div>') +
@@ -242,9 +249,7 @@ async function showList() {
     /* ไม่มีปุ่มเปิดฟอร์มรายงานที่นี่ — หน้านี้มีหน้าที่เดียวคือตรวจและแก้ของที่มีอยู่แล้ว
        ทางเข้าฟอร์มอยู่ที่ปุ่มบนเมนูลัดทางเดียว (ดู actionFor ใน line/rich-menu.ts)
        สองงานนี้แยกปุ่มกันบนเมนูอยู่แล้ว ใส่ซ้ำตรงนี้มีแต่ทำให้ครูสับสนว่าต่างกันตรงไหน */
-    (data.editable ? "" : '<div class="note">ปีงบที่ผ่านไปแล้ว เปิดดูได้อย่างเดียว แก้ไขและลบไม่ได้</div>') +
-    /* ทางเข้าหน้าสร้างรายงาน — ที่นี่ที่เดียว เพราะปุ่มบนเมนูลัดเต็มทั้งห้าช่องแล้ว */
-    '<button class="btn ghost" id="mkdoc" style="width:100%;margin-top:18px">สร้างรายงานเป็นไฟล์ Word</button>';
+    (data.editable ? "" : '<div class="note">ปีงบที่ผ่านไปแล้ว เปิดดูได้อย่างเดียว แก้ไขและลบไม่ได้</div>');
 
   document.getElementById("mkdoc").onclick = function () {
     showMakeDoc().catch(function (err) { fatal(err.message); });

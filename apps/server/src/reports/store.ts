@@ -12,10 +12,11 @@ import { reportFiles } from "../db/schema.js";
 /**
  * ที่เก็บไฟล์รายงานชั่วคราว
  *
- * อายุ ๓ วันตามที่เจ้าของระบบกำหนด — พอให้ครูเปิดจากคอมทีหลังได้ แต่ไม่นาน
- * พอที่ไฟล์ที่มีรูปครูทั้งโรงเรียนจะค้างอยู่บนดิสก์ของ VPS ขนาด 2GB ไปเรื่อย ๆ
+ * อายุ ๒๔ ชั่วโมงตามที่เจ้าของระบบกำหนด — ไฟล์อยู่บนดิสก์ของ VPS ขนาด 2GB
+ * และรายงานทั้งโรงเรียนที่มีรูปครบทุกใบหนักหลายเมกะไบต์ต่อฉบับ เก็บนานกว่านี้
+ * คือการสะสมของที่ไม่มีใครกลับมาเปิดอีก ส่วนคนที่ต้องการใหม่ก็กดสร้างได้ตลอด
  */
-const LIFETIME_DAYS = 3;
+const LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 /**
  * โทเคน ๓๒ ตัวอักษรจากตัวสุ่มเข้ารหัส
@@ -48,7 +49,7 @@ export async function storeReport(args: {
   const storagePath = join(dir, token + ".docx");
   await writeFile(storagePath, args.data);
 
-  const expiresAt = new Date(Date.now() + LIFETIME_DAYS * 24 * 60 * 60 * 1000);
+  const expiresAt = new Date(Date.now() + LIFETIME_MS);
   await db.insert(reportFiles).values({
     token,
     filename: args.filename,

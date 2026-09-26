@@ -64,12 +64,44 @@ check("ลำดับหัวข้อ: ประเภท → กลุ่ม
   ]);
 
 const tables = blocks.filter((b) => b.kind === "table") as {
-  rows: { lines: string[] }[];
+  rows: { lines: (string | { text: string; bold: true })[] }[];
 }[];
+const textOf = (line: string | { text: string }): string =>
+  typeof line === "string" ? line : line.text;
+
 check("แยกตารางตามคน ไม่รวมของสองคนไว้ตารางเดียว",
   tables.map((t) => t.rows.length), [2, 1, 1]);
 check("ตารางแรกเป็นของครูหนึ่ง เรียงตามที่ส่งเข้ามา (ล่าสุดอยู่บน)",
-  tables[0]!.rows.map((r) => r.lines[1]), ["อบรมล่าสุด", "อบรมเก่ากว่า"]);
+  tables[0]!.rows.map((r) => textOf(r.lines[1]!)), ["อบรมล่าสุด", "อบรมเก่ากว่า"]);
+
+/* ── ถ้อยคำในคอลัมน์ขวา ตามที่เจ้าของระบบกำหนด ── */
+check("วันที่มีคำว่า \"วันที่\" นำหน้า",
+  textOf(tables[0]!.rows[0]!.lines[0]!), "วันที่ 1 กรกฎาคม 2569");
+check("ชื่อรายการเป็นตัวหนา",
+  tables[0]!.rows[0]!.lines[1], { text: "อบรมล่าสุด", bold: true });
+
+const withDetails = await reportBlocks({
+  records: [{
+    ...record("9", "honor", "ภาษาไทย", 1, "ครูหนึ่ง", "2026-06-01", "ชนะเลิศการแข่งขัน"),
+    eventName: "งานศิลปหัตถกรรม ครั้งที่ 72", organizer: "สพฐ.", venue: "ออนไลน์",
+  }],
+  fiscalYear: 2569, half: "all", scopeLabel: "x", showSubjectGroups: false,
+}, noImages);
+const honorRow = (withDetails.find((b) => b.kind === "table") as {
+  rows: { lines: (string | { text: string })[] }[];
+}).rows[0]!;
+check("หมวดรางวัลเติมคำว่า \"รางวัล\" นำหน้าชื่อ · ชื่องานไม่มีคำว่า \"งาน:\" · ผู้จัดมี \"โดย\"",
+  honorRow.lines.map(textOf),
+  ["วันที่ 1 มิถุนายน 2569", "รางวัลชนะเลิศการแข่งขัน", "งานศิลปหัตถกรรม ครั้งที่ 72", "โดย สพฐ.", "ออนไลน์"]);
+
+const already = await reportBlocks({
+  records: [record("10", "honor", "ภาษาไทย", 1, "ครูหนึ่ง", "2026-06-01", "รางวัลชนะเลิศ")],
+  fiscalYear: 2569, half: "all", scopeLabel: "x", showSubjectGroups: false,
+}, noImages);
+check("ชื่อที่ขึ้นต้นว่ารางวัลอยู่แล้ว ต้องไม่กลายเป็น \"รางวัลรางวัล\"",
+  textOf(((already.find((b) => b.kind === "table") as {
+    rows: { lines: (string | { text: string })[] }[];
+  }).rows[0]!.lines[1])!), "รางวัลชนะเลิศ");
 
 /** รายคน ไม่ต้องมีหัวข้อกลุ่มสาระ เพราะทั้งฉบับเป็นของคนเดียวอยู่แล้ว */
 const solo = await reportBlocks(
