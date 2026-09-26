@@ -17,7 +17,12 @@ import { reportTravelOrder, resolveStaffNames } from "../records/travel-report.j
 import { notifyAlert } from "../discord/notify.js";
 import { uploadRecordImage } from "../integrations/drive/folders.js";
 import { discardLocalCopy } from "../records/remove.js";
-import { guessMimeType, isImageMime, storeRecordFile } from "../storage/files.js";
+import {
+  guessMimeType,
+  imageRejectMessage,
+  isImageMime,
+  storeRecordFile,
+} from "../storage/files.js";
 import { requireAdmin } from "./auth.js";
 
 /**
@@ -217,7 +222,7 @@ export async function registerTravelOrderApi(app: FastifyInstance): Promise<void
 
       const mimeType = guessMimeType(upload.filename, upload.mimetype);
       if (!isImageMime(mimeType)) {
-        return reply.code(400).send({ error: "รับเฉพาะไฟล์ภาพ" });
+        return reply.code(400).send({ error: imageRejectMessage(mimeType) });
       }
       const data = await upload.toBuffer();
 

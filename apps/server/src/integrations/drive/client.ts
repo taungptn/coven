@@ -336,7 +336,10 @@ export class GoogleDriveClient {
    * คืน false เมื่อไฟล์ไม่อยู่แล้ว — ลบไปเองจาก Drive เกิดขึ้นได้ และไม่ควร
    * ทำให้การแก้หมวดของรายการล้มตามไปด้วย
    */
-  async moveFile(fileId: string, toFolderId: string): Promise<boolean> {
+  async moveFile(
+    fileId: string,
+    toFolderId: string,
+  ): Promise<{ moved: boolean; from: string[] }> {
     const token = await this.accessToken();
     const base = `${FILES_URL}/${encodeURIComponent(fileId)}`;
 
@@ -344,7 +347,7 @@ export class GoogleDriveClient {
       `${base}?supportsAllDrives=true&fields=parents`,
       { headers: { authorization: `Bearer ${token}` } },
     );
-    if (current.status === 404) return false;
+    if (current.status === 404) return { moved: false, from: [] };
     if (!current.ok) {
       const detail = await current.text().catch(() => "");
       throw new Error(`อ่านโฟลเดอร์เดิมของไฟล์ไม่ได้ (HTTP ${current.status}): ${detail.slice(0, 200)}`);
@@ -352,7 +355,9 @@ export class GoogleDriveClient {
 
     const { parents } = (await current.json()) as { parents?: string[] };
     const from = (parents ?? []).filter((id) => id !== toFolderId);
-    if (from.length === 0 && (parents ?? []).includes(toFolderId)) return true;
+    if (from.length === 0 && (parents ?? []).includes(toFolderId)) {
+      return { moved: true, from: [] };
+    }
 
     const params = new URLSearchParams({
       supportsAllDrives: "true",
@@ -370,11 +375,28 @@ export class GoogleDriveClient {
       body: "{}",
     });
 
-    if (response.status === 404) return false;
+    if (response.status === 404) return { moved: false, from: [] };
     if (!response.ok) {
       const detail = await response.text().catch(() => "");
       throw new Error(`ย้ายไฟล์บน Drive ไม่สำเร็จ (HTTP ${response.status}): ${detail.slice(0, 200)}`);
     }
+    // คืนโฟลเดอร์เดิมไปด้วย — ผู้เรียกต้องรู้ว่าต้องไปเก็บกวาดที่ไหน
+    return { moved: true, from };
+  }
+
+  /**
+   * ลบโฟลเดอร์ทิ้งถ้าไม่มีอะไรอยู่ข้างในแล้ว
+   *
+   * ย้ายไฟล์ออกจนหมดแล้วโฟลเดอร์เปล่ายังอยู่ — ตอนผสานสองงานเข้าด้วยกัน คนที่
+   * เปิด Drive จะเห็นชื่องานเดิมค้างอยู่ทั้งที่ในฐานข้อมูลผสานไปแล้ว แล้วเข้าใจ
+   * ว่าผสานไม่สำเร็จ
+   *
+   * คืน true เมื่อลบจริง — ไม่ว่างก็ไม่ถือว่าผิดพลาด
+   */
+  async trashIfEmpty(folderId: string): Promise<boolean> {
+    const children = await this.listChildren(folderId);
+    if (children.length > 0) return false;
+    await this.trashFile(folderId);
     return true;
   }
 

@@ -21,7 +21,12 @@ import { registerAgentAdminApi } from "./agents-api.js";
 import { setRecordDriveFile } from "../db/records.js";
 import { notifyAlert } from "../discord/notify.js";
 import { uploadRecordImage } from "../integrations/drive/folders.js";
-import { guessMimeType, isImageMime, storeRecordFile } from "../storage/files.js";
+import {
+  guessMimeType,
+  imageRejectMessage,
+  isImageMime,
+  storeRecordFile,
+} from "../storage/files.js";
 
 import {
   availableFiscalYears,
@@ -533,7 +538,7 @@ export async function registerAdminApi(app: FastifyInstance): Promise<void> {
 
       const mimeType = guessMimeType(upload.filename, upload.mimetype);
       if (!isImageMime(mimeType)) {
-        return reply.code(400).send({ error: "รับเฉพาะไฟล์ภาพ" });
+        return reply.code(400).send({ error: imageRejectMessage(mimeType) });
       }
 
       const data = await upload.toBuffer();

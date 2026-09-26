@@ -232,6 +232,19 @@ function folderSafe(name: string, maxLength = 80): string {
 export async function ensureRecordFolder(
   target: RecordFolderTarget,
 ): Promise<string | undefined> {
+  return (await resolveRecordFolder(target))?.folderId;
+}
+
+/**
+ * เหมือน ensureRecordFolder แต่คืน **ชั้นบนทั้งสาย** มาด้วย
+ *
+ * ผู้เรียกที่ต้องเก็บกวาดโฟลเดอร์เปล่าต้องรู้ว่าชั้นไหน "ห้ามแตะ" — ราก ปีงบ
+ * และหมวด เป็นโครงถาวรที่ว่างได้ตามปกติ (ปีงบใหม่ยังไม่มีใบสักใบ) ลบไปแล้ว
+ * ระบบสร้างใหม่ได้ก็จริง แต่ id เปลี่ยน ลิงก์ที่เคยแจกไว้ตายทันที
+ */
+async function resolveRecordFolder(
+  target: RecordFolderTarget,
+): Promise<{ folderId: string; ancestors: string[] } | undefined> {
   const client = getDriveClient();
   const rootId = await ensureGalleryRoot();
   if (!client || !rootId) return undefined;
@@ -245,7 +258,10 @@ export async function ensureRecordFolder(
     recordTypeFolderName(target.recordType),
   );
 
-  return client.ensureFolder(typeFolder, recordFolderName(target));
+  return {
+    folderId: await client.ensureFolder(typeFolder, recordFolderName(target)),
+    ancestors: [rootId, yearFolder, typeFolder],
+  };
 }
 
 /**
@@ -316,13 +332,38 @@ export async function moveRecordImagesToFolder(
   const ids = args.fileIds.filter((id): id is string => Boolean(id));
   if (!client || ids.length === 0) return 0;
 
-  const staffFolder = await ensureRecordFolder(args);
-  if (!staffFolder) return 0;
+  const target = await resolveRecordFolder(args);
+  if (!target) return 0;
 
   let moved = 0;
+  const emptied = new Set<string>();
   for (const id of ids) {
-    if (await client.moveFile(id, staffFolder)) moved++;
+    const result = await client.moveFile(id, target.folderId);
+    if (!result.moved) continue;
+    moved++;
+    for (const parent of result.from) emptied.add(parent);
   }
+
+  /**
+   * เก็บกวาดโฟลเดอร์ที่เพิ่งย้ายของออกจนหมด
+   *
+   * ผสานสองงานเข้าด้วยกันแล้วโฟลเดอร์ชื่องานเดิมยังค้างอยู่เปล่า ๆ คนที่เปิด
+   * Drive จะเห็นชื่อเดิมอยู่ทั้งที่ฐานข้อมูลผสานไปแล้ว แล้วเข้าใจว่าผสานไม่สำเร็จ
+   *
+   * ล้มเหลวปล่อยผ่าน — ไฟล์ย้ายถูกที่แล้ว เหลือแค่โฟลเดอร์เปล่าที่ไม่ทำอะไรใคร
+   */
+  for (const folderId of emptied) {
+    if (folderId === target.folderId || target.ancestors.includes(folderId)) continue;
+    await client
+      .trashIfEmpty(folderId)
+      .then((gone) => {
+        if (gone) console.log(`[drive] ลบโฟลเดอร์เปล่าที่เหลือจากการย้าย ${folderId}`);
+      })
+      .catch((error: unknown) =>
+        console.error("[drive] ลบโฟลเดอร์เปล่าไม่สำเร็จ:", error),
+      );
+  }
+
   return moved;
 }
 

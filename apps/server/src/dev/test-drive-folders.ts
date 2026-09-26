@@ -6,7 +6,7 @@
  * Drive ไล่ดูแล้วหาไม่เจอ
  */
 import { buildImageFilename, recordFolderName } from "../integrations/drive/folders.js";
-import { guessMimeType, isImageMime } from "../storage/files.js";
+import { guessMimeType, imageRejectMessage, isImageMime } from "../storage/files.js";
 
 let failures = 0;
 function check(label: string, got: string, want: string): void {
@@ -111,12 +111,23 @@ check("ต้นฉบับเป็น bmp → .bmp ไม่ใช่ .jpg",
 check("png ยังเป็น .png เหมือนเดิม",
   buildImageFilename({ ...ไฟล์, mimeType: "image/png" }).slice(-4), ".png");
 
+/**
+ * รับเฉพาะชนิดที่ย่อเป็น JPEG ได้จริง — heic กับ bmp ย่อไม่ได้ (วัดมาแล้ว)
+ * จึงต้องถูกปฏิเสธ **พร้อมบอกวิธีแก้** ไม่ใช่ปฏิเสธเฉย ๆ ว่า "รับเฉพาะไฟล์ภาพ"
+ */
 for (const [name, want] of [
-  ["IMG_1234.HEIC", true], ["หน้าจอ.png", true], ["scan.bmp", true],
-  ["สแกน.TIFF", true], ["เกียรติบัตร.pdf", false], ["รายชื่อ.xlsx", false],
+  ["หน้าจอ.png", true], ["รูป.jpg", true], ["สแกน.TIFF", true], ["ใหม่.avif", true],
+  ["IMG_1234.HEIC", false], ["scan.bmp", false],
+  ["เกียรติบัตร.pdf", false], ["รายชื่อ.xlsx", false],
 ] as const) {
-  const got = isImageMime(guessMimeType(name));
-  check(`"${name}" นับเป็นภาพ`, String(got), String(want));
+  check(`"${name}" นับเป็นภาพ`, String(isImageMime(guessMimeType(name))), String(want));
+}
+
+for (const [name, ต้องมีคำว่า] of [
+  ["IMG_1234.HEIC", "ไลน์"], ["scan.bmp", "JPEG"], ["รายชื่อ.xlsx", "รับเฉพาะไฟล์ภาพ"],
+] as const) {
+  const msg = imageRejectMessage(guessMimeType(name));
+  check(`คำปฏิเสธของ "${name}" บอกทางออก`, String(msg.includes(ต้องมีคำว่า)), "true");
 }
 
 console.log(failures === 0 ? "\nผ่านทั้งหมด" : `\nไม่ผ่าน ${failures} ข้อ`);
