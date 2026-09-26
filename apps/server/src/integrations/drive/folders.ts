@@ -178,6 +178,81 @@ export interface UploadRecordImageArgs {
 }
 
 /**
+ * ที่อยู่ของไฟล์บน Drive — **คำนวณจากสภาพปัจจุบันของรายการเท่านั้น**
+ *
+ * ทุกอย่างที่ตัดสินว่าไฟล์ควรอยู่ตรงไหนรวมไว้ที่ฟังก์ชันเดียว ไม่กระจายไปตามจุด
+ * ที่แก้ข้อมูล — ไม่งั้นทุกที่ที่แก้รายการต้องรู้เองว่าต้องย้ายไฟล์ไหม ซึ่งลืมได้
+ * และลืมไปแล้วจริงหลายที่ (แก้ชื่องาน · ผสานงาน · แก้วันที่ข้ามปีงบ)
+ */
+export interface RecordFolderTarget {
+  fiscalYear: number;
+  recordType: string;
+  staffId: number;
+  firstName: string;
+  lastName: string;
+  title: string;
+  /** ชื่องานที่รายการนี้สังกัด — ว่างได้ */
+  eventName?: string | null;
+}
+
+/**
+ * ชื่อโฟลเดอร์ที่ปลอดภัยกับ Drive
+ *
+ * ตัดอักขระที่ทำให้ path เพี้ยนออก และจำกัดความยาว — ชื่องานไทยยาวได้มาก
+ * ("งานศิลปหัตถกรรมนักเรียน ครั้งที่ ๗๒ ระดับชาติ ภาคตะวันออกเฉียงเหนือ")
+ * โฟลเดอร์ที่ชื่อยาวเกินอ่านไม่ออกบนมือถืออยู่ดี
+ */
+function folderSafe(name: string, maxLength = 80): string {
+  const clean = name.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim();
+  if (clean.length === 0) return "ไม่ระบุ";
+  if (clean.length <= maxLength) return clean;
+  const cut = clean.slice(0, maxLength);
+  const lastSpace = cut.lastIndexOf(" ");
+  return (lastSpace > maxLength / 2 ? cut.slice(0, lastSpace) : cut).trim();
+}
+
+/**
+ * โฟลเดอร์ปลายทางของรายการหนึ่ง — สร้างให้ถ้ายังไม่มี
+ *
+ * **หมวดรางวัลจัดตามงาน ไม่ใช่ตามคน** เพราะงานระดับโรงเรียนต้องหยิบภาพรางวัล
+ * ของทุกคนในงานเดียวกันมาใช้ด้วยกัน การแยกตามครูทำให้ต้องไล่เปิดทีละโฟลเดอร์
+ * ไม่มีชื่องานก็ใช้ชื่อรายการแทน — ชื่อไฟล์มีชื่อครูอยู่แล้ว จึงยังรู้ว่าใบไหนของใคร
+ *
+ * หมวดอื่นยังแยกตามครู เพราะการอบรมกับการไปราชการเป็นเรื่องของรายบุคคล
+ */
+export async function ensureRecordFolder(
+  target: RecordFolderTarget,
+): Promise<string | undefined> {
+  const client = getDriveClient();
+  const rootId = await ensureGalleryRoot();
+  if (!client || !rootId) return undefined;
+
+  const yearFolder = await client.ensureFolder(
+    rootId,
+    fiscalYearFolderName(target.fiscalYear),
+  );
+  const typeFolder = await client.ensureFolder(
+    yearFolder,
+    recordTypeFolderName(target.recordType),
+  );
+
+  return client.ensureFolder(typeFolder, recordFolderName(target));
+}
+
+/**
+ * ชื่อโฟลเดอร์ชั้นในสุดของรายการหนึ่ง — **กฎล้วน ไม่แตะเครือข่าย**
+ *
+ * แยกออกมาเพื่อให้เทสต์ตรวจกฎได้โดยไม่ต้องต่อ Drive — กฎนี้คือสิ่งที่พังเงียบได้
+ * ส่วนการคุยกับ Drive มีเทสต์ของมันอยู่แล้ว (test-record-delete)
+ */
+export function recordFolderName(target: RecordFolderTarget): string {
+  if (target.recordType === "honor") {
+    return folderSafe(target.eventName?.trim() || target.title);
+  }
+  return staffFolderName(target.staffId, target.firstName, target.lastName);
+}
+
+/**
  * อัปภาพเกียรติบัตรขึ้น Drive ตามโครงโฟลเดอร์
  * คืน undefined เมื่อยังไม่ได้ตั้งค่า Drive — ผู้เรียกถือว่าไม่ใช่ความผิดพลาด
  */
@@ -192,21 +267,8 @@ export async function uploadRecordImage(
   | undefined
 > {
   const client = getDriveClient();
-  const rootId = await ensureGalleryRoot();
-  if (!client || !rootId) return undefined;
-
-  const yearFolder = await client.ensureFolder(
-    rootId,
-    fiscalYearFolderName(args.fiscalYear),
-  );
-  const typeFolder = await client.ensureFolder(
-    yearFolder,
-    recordTypeFolderName(args.recordType),
-  );
-  const staffFolder = await client.ensureFolder(
-    typeFolder,
-    staffFolderName(args.staffId, args.firstName, args.lastName),
-  );
+  const staffFolder = await ensureRecordFolder(args);
+  if (!client || !staffFolder) return undefined;
 
   /**
    * ปรับขนาดให้เท่ากันทุกใบก่อนอัป — ทำที่นี่ที่เดียว จึงครอบทุกทางที่ไฟล์ขึ้น Drive
@@ -277,33 +339,15 @@ export async function uploadRecordImage(
  *
  * ย้ายด้วย id ไม่ได้อัปใหม่ ลิงก์เดิมจึงใช้ได้ต่อทุกที่โดยไม่ต้องแก้อะไรในฐานข้อมูล
  */
-export async function moveRecordImagesToFolder(args: {
-  fiscalYear: number;
-  recordType: string;
-  staffId: number;
-  firstName: string;
-  lastName: string;
-  fileIds: (string | null | undefined)[];
-}): Promise<number> {
+export async function moveRecordImagesToFolder(
+  args: RecordFolderTarget & { fileIds: (string | null | undefined)[] },
+): Promise<number> {
   const client = getDriveClient();
-  const rootId = await ensureGalleryRoot();
-  if (!client || !rootId) return 0;
-
   const ids = args.fileIds.filter((id): id is string => Boolean(id));
-  if (ids.length === 0) return 0;
+  if (!client || ids.length === 0) return 0;
 
-  const yearFolder = await client.ensureFolder(
-    rootId,
-    fiscalYearFolderName(args.fiscalYear),
-  );
-  const typeFolder = await client.ensureFolder(
-    yearFolder,
-    recordTypeFolderName(args.recordType),
-  );
-  const staffFolder = await client.ensureFolder(
-    typeFolder,
-    staffFolderName(args.staffId, args.firstName, args.lastName),
-  );
+  const staffFolder = await ensureRecordFolder(args);
+  if (!staffFolder) return 0;
 
   let moved = 0;
   for (const id of ids) {

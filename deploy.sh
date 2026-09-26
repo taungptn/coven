@@ -58,7 +58,7 @@ if [ "${SKIP_TESTS:-0}" = "1" ]; then
   echo "==> ⚠️  ข้ามเทสต์ตามที่สั่ง (SKIP_TESTS=1)"
 else
   echo "==> รันเทสต์ (ไม่เรียกโมเดล ไม่เสียเงิน)"
-  for t in test-agent-system test-agent-admin test-cert-agent-wiring test-line-journey test-admin test-date-check test-page-ids test-perspective test-duplicate test-record-delete; do
+  for t in test-agent-system test-agent-admin test-cert-agent-wiring test-line-journey test-admin test-date-check test-page-ids test-perspective test-duplicate test-record-delete test-drive-folders; do
     printf '    %-26s' "$t"
     if out=$(pnpm --filter @coven/server exec tsx "src/dev/$t.ts" 2>&1); then
       echo "ผ่าน"

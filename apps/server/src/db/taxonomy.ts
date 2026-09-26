@@ -430,6 +430,13 @@ export async function deleteOrganizer(id: number): Promise<DeleteResult> {
  */
 export interface RenameResult {
   ok: boolean;
+  /**
+   * id ของตัวที่ยังอยู่หลังเปลี่ยนชื่อ — ตัวเดิมเมื่อไม่ผสาน · ตัวปลายทางเมื่อผสาน
+   *
+   * ผู้เรียกต้องใช้จัดโฟลเดอร์บน Drive ต่อ ซึ่งผูกกับชื่องาน การคืนแค่ ok
+   * ทำให้ไม่รู้ว่าต้องไปจัดของงานไหน โดยเฉพาะตอนผสานที่ id เดิมหายไปแล้ว
+   */
+  survivorId?: number;
   /** true = ชื่อไปตรงกับรายการที่มีอยู่ แล้วถูกยุบรวมกัน */
   merged: boolean;
   /** จำนวนที่ย้ายไปอยู่กับตัวที่ผสานแล้ว */
@@ -454,7 +461,7 @@ export async function renameEvent(
       .set({ name: clean })
       .where(eq(events.id, id))
       .returning({ id: events.id });
-    return { ok: updated.length > 0, merged: false, moved: 0 };
+    return { ok: updated.length > 0, merged: false, moved: 0, survivorId: id };
   }
 
   const moved = await db
@@ -476,7 +483,7 @@ export async function renameEvent(
   }
 
   await db.delete(events).where(eq(events.id, id));
-  return { ok: true, merged: true, moved: moved.length };
+  return { ok: true, merged: true, moved: moved.length, survivorId: twin.id };
 }
 
 export async function deleteEvent(id: number): Promise<DeleteResult> {
@@ -588,4 +595,13 @@ export async function listOrphanRecords(args: {
 
   const tags = await tagsForRecords(rows.map((row) => row.id));
   return rows.map((row) => ({ ...row, tags: tags.get(row.id) ?? [] }));
+}
+
+/** รหัสรายการทุกใบที่อยู่ใต้งานหนึ่ง — ใช้ตอนจัดโฟลเดอร์ตามชื่องานที่เปลี่ยนไป */
+export async function recordsOfEvent(eventId: number): Promise<string[]> {
+  const rows = await db
+    .select({ id: teacherRecords.id })
+    .from(teacherRecords)
+    .where(eq(teacherRecords.eventId, eventId));
+  return rows.map((row) => row.id);
 }

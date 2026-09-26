@@ -922,8 +922,11 @@ export async function recordForUpload(id: string): Promise<
       startDate: string;
       fiscalYear: number;
       recordType: string;
+      /** ชื่องานที่รายการนี้สังกัด — หมวดรางวัลใช้เป็นชื่อโฟลเดอร์ */
+      eventName: string | null;
       driveFileId: string | null;
       extraDriveFileId: string | null;
+      fullDriveFileId: string | null;
     }
   | undefined
 > {
@@ -937,12 +940,16 @@ export async function recordForUpload(id: string): Promise<
       startDate: teacherRecords.startDate,
       fiscalYear: teacherRecords.fiscalYear,
       recordType: recordKinds.recordType,
+      eventName: events.name,
       driveFileId: teacherRecords.driveFileId,
       extraDriveFileId: teacherRecords.extraDriveFileId,
+      fullDriveFileId: teacherRecords.fullDriveFileId,
     })
     .from(teacherRecords)
     .innerJoin(staff, eq(staff.id, teacherRecords.staffId))
     .innerJoin(recordKinds, eq(recordKinds.id, teacherRecords.kindId))
+    // งานเป็นของไม่บังคับ ต้อง left join ไม่งั้นใบที่ไม่มีงานจะหายไปทั้งใบ
+    .leftJoin(events, eq(events.id, teacherRecords.eventId))
     .where(eq(teacherRecords.id, id));
   return row;
 }

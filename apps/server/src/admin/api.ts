@@ -47,7 +47,7 @@ import {
   updateRecord,
 } from "../db/admin.js";
 import { unlinkStaffAccount } from "../db/staff.js";
-import { syncRecordFolder } from "../records/folder-sync.js";
+import { syncEventFolder, syncRecordFolder } from "../records/folder-sync.js";
 import { discardLocalCopy, removeRecordWithFile } from "../records/remove.js";
 import {
   createKind,
@@ -492,27 +492,16 @@ export async function registerAdminApi(app: FastifyInstance): Promise<void> {
         fields.staffId = found[0]!.id;
       }
 
-      /**
-       * จำหมวดเดิมไว้ก่อนแก้ — ไฟล์บน Drive อยู่ในโฟลเดอร์ของหมวด
-       * ถ้าไม่ย้ายตาม ใบนั้นจะค้างอยู่หมวดเดิมตลอดไปโดยลิงก์ยังเปิดได้ปกติ
-       * ซึ่งเป็นความไม่ตรงที่จะหาสาเหตุยากมากในวันที่มีคนสงสัย
-       */
-      const before =
-        fields.kindId === undefined
-          ? undefined
-          : await recordForUpload(request.params.id);
-
       const ok = await updateRecord(request.params.id, fields);
       if (!ok) return reply.code(404).send({ error: "ไม่พบรายการนี้" });
-
-      if (before) {
-        await syncRecordFolder({
-          recordId: request.params.id,
-          previousType: before.recordType,
-        });
-      }
       if (tags) await setRecordTags(request.params.id, tags);
       await applyEvent(request.params.id, parsed.data.eventName);
+
+      /**
+       * เรียกหลังแก้ครบทุกอย่างแล้ว รวมทั้งชื่องาน — โฟลเดอร์ขึ้นกับปีงบ หมวด
+       * ชื่องาน และชื่อรายการ ซึ่งแก้ได้หมดจากคำขอเดียวนี้ ตัวมันเช็คเองว่าต้องย้ายไหม
+       */
+      await syncRecordFolder(request.params.id);
       return reply.send({ ok: true });
     },
   );
@@ -732,6 +721,9 @@ export async function registerAdminApi(app: FastifyInstance): Promise<void> {
         if (result.deleted) merged++;
       }
 
+      // ชื่อรายการเป็นชื่อโฟลเดอร์ของใบรางวัลที่ไม่มีงานครอบ ย้ายตามด้วย
+      void syncEventFolder(eventId);
+
       return reply.send({ ok: true, changed, merged });
     },
   );
@@ -823,6 +815,15 @@ export async function registerAdminApi(app: FastifyInstance): Promise<void> {
         if (!result.ok) return reply.code(404).send({ error: "ไม่พบรายการ" });
       } catch {
         return reply.code(409).send({ error: "มีชื่อนี้อยู่แล้ว" });
+      }
+
+      /**
+       * ชื่องานคือชื่อโฟลเดอร์ของหมวดรางวัล เปลี่ยนชื่อครั้งเดียวจึงกระทบไฟล์
+       * ของทุกคนในงานนั้นพร้อมกัน — ผสานงานยิ่งชัด เพราะไฟล์ต้องย้ายไปรวมกับ
+       * งานปลายทาง ไม่ทำแล้วโฟลเดอร์จะยังเป็นชื่อเก่าอยู่ตลอดไป
+       */
+      if (request.params.kind === "events" && result.survivorId !== undefined) {
+        void syncEventFolder(result.survivorId);
       }
 
       // ตั้งแท็กหลังเปลี่ยนชื่อสำเร็จแล้วเท่านั้น — ชื่อซ้ำต้องไม่ทิ้งแท็กที่แก้ไว้ครึ่งทาง

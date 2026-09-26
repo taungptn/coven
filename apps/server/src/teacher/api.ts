@@ -320,9 +320,6 @@ export async function registerTeacherApi(app: FastifyInstance): Promise<void> {
         });
       }
 
-      const before =
-        parsed.data.kindId === undefined ? undefined : await recordForUpload(record.id);
-
       const { endDate, hours, ...rest } = parsed.data;
       const result = await updateMyRecord({
         ownerId: isTeacherAdmin(staffId) ? undefined : staffId,
@@ -338,10 +335,8 @@ export async function registerTeacherApi(app: FastifyInstance): Promise<void> {
 
       if (!result.ok) return reply.code(404).send({ error: "ไม่พบรายการนี้" });
 
-      // ครูเปลี่ยนหมวดเองได้ ไฟล์บน Drive จึงต้องตามไปเหมือนฝั่งผู้ดูแล
-      if (before) {
-        await syncRecordFolder({ recordId: record.id, previousType: before.recordType });
-      }
+      // ครูแก้หมวด ชื่อ หรือวันที่เองได้ ไฟล์บน Drive จึงต้องตามไปเหมือนฝั่งผู้ดูแล
+      await syncRecordFolder(record.id);
 
       return reply.send({ ok: true, changed: result.changed });
     },
