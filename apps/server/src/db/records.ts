@@ -1,6 +1,7 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 
 import { db } from "./client.js";
+import { arabicDigitsOrNull } from "./text.js";
 import { scoreName } from "./staff.js";
 import {
   recordDrafts,
@@ -133,13 +134,14 @@ export async function saveDraft(args: SaveDraftArgs): Promise<RecordDraftRow> {
     taskId: args.taskId,
     sourceRef: args.sourceRef,
     staffId: args.staffId,
-    nameOnCertificate: args.nameOnCertificate,
+    // เก็บเป็นเลขอารบิกเสมอ ไม่ว่าจะอ่านมาจากใบเป็นเลขไทยหรือไม่ — ดู db/text.ts
+    nameOnCertificate: arabicDigitsOrNull(args.nameOnCertificate),
     recordType: args.recordType,
     kindId: args.kindId,
-    title: args.title,
-    organizer: args.organizer,
-    venue: args.venue,
-    dateText: args.dateText,
+    title: arabicDigitsOrNull(args.title),
+    organizer: arabicDigitsOrNull(args.organizer),
+    venue: arabicDigitsOrNull(args.venue),
+    dateText: arabicDigitsOrNull(args.dateText),
     startDate: args.startDate,
     endDate: args.endDate,
     hours: args.hours,

@@ -57,7 +57,7 @@ export async function handleEnrollmentMessage(args: {
     return { text: await askName(), linked: false };
   }
 
-  // ครูมักพิมพ์ "วิชชญะครับ" ติดคำลงท้ายมาด้วย
+  // ครูมักพิมพ์ "พุทธินันท์ครับ" ติดคำลงท้ายมาด้วย
   const cleaned = input.replace(POLITE_SUFFIX, "").trim();
   const candidates = await matchStaffByThaiName(cleaned);
 

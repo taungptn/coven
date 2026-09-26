@@ -190,7 +190,7 @@ async function replyLinkedAccounts(message: Message): Promise<void> {
 
 async function replyUnlink(message: Message, name: string): Promise<void> {
   if (name.length === 0) {
-    await message.reply("ใช้แบบนี้ครับ: `/ยกเลิกผูกบัญชี วิชชญะ ฤทธิแดง`");
+    await message.reply("ใช้แบบนี้ครับ: `/ยกเลิกผูกบัญชี พุทธินันท์ ศิริยงค์`");
     return;
   }
 

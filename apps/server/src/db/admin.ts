@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm";
 
 import { db } from "./client.js";
+import { arabicDigits, arabicDigitsOrNull } from "./text.js";
 import { RECORD_TYPES } from "./record-types.js";
 import { fiscalYear } from "./records.js";
 import {
@@ -309,7 +310,9 @@ export async function updateRecord(
 ): Promise<boolean> {
   const values: Record<string, unknown> = { updatedAt: new Date() };
   for (const [key, value] of Object.entries(args)) {
-    if (value !== undefined) values[key] = value;
+    if (value === undefined) continue;
+    // ช่องข้อความเก็บเป็นเลขอารบิกเสมอ ไม่ว่าจะพิมพ์มาแบบไหน — ดู db/text.ts
+    values[key] = typeof value === "string" ? arabicDigits(value) : value;
   }
   // แก้วันที่แล้วปีงบประมาณต้องขยับตาม ไม่งั้นรายงานจะนับผิดปี
   if (args.startDate) values.fiscalYear = fiscalYear(args.startDate);
@@ -403,7 +406,7 @@ export async function renameRecordTitles(args: {
   from: string;
   to: string;
 }): Promise<number> {
-  const to = args.to.trim();
+  const to = arabicDigits(args.to.trim());
   if (!to) return 0;
 
   const rows = await db
@@ -463,6 +466,9 @@ export async function createRecord(args: CreateRecordArgs): Promise<string> {
     .insert(teacherRecords)
     .values({
       ...args,
+      title: arabicDigits(args.title),
+      organizer: arabicDigitsOrNull(args.organizer),
+      venue: arabicDigitsOrNull(args.venue),
       fiscalYear: fiscalYear(args.startDate),
       isCertificate: args.isCertificate ?? true,
     })
@@ -880,7 +886,7 @@ export async function renameTitle(
   to: string,
   eventId?: number | null,
 ): Promise<{ changed: number; merged: boolean; mergedInto: number }> {
-  const clean = to.trim();
+  const clean = arabicDigits(to.trim());
   if (!clean) return { changed: 0, merged: false, mergedInto: 0 };
 
   const scope =

@@ -11,11 +11,9 @@
  * ส่วนการมองผิดจับด้วยความเป็นไปได้: ใบลงวันที่ล่วงหน้าไม่ได้
  */
 
-const THAI_DIGITS = "๐๑๒๓๔๕๖๗๘๙";
-
-export function thaiToArabic(value: string): string {
-  return value.replace(/[๐-๙]/g, (d) => String(THAI_DIGITS.indexOf(d)));
-}
+/** ตัวแปลงอยู่ที่ db/text.ts เพราะที่นั่นเป็นจุดที่ทุกอย่างถูกทำให้เป็นแบบเดียวก่อนเก็บ */
+export { arabicDigits as thaiToArabic } from "../db/text.js";
+import { arabicDigits as thaiToArabic } from "../db/text.js";
 
 /** ชื่อเดือนไทย ทั้งเต็มและย่อ — เรียงตามลำดับเดือน */
 const MONTHS = [

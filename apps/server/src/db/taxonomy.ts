@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 
 import { db } from "./client.js";
+import { arabicDigits } from "./text.js";
 import {
   eventTags,
   events,
@@ -23,7 +24,9 @@ import {
 
 /** หาหรือสร้าง — ใช้ตอน agent ส่งชื่อหน่วยงานที่ยังไม่เคยมีเข้ามา */
 export async function ensureOrganizers(names: string[]): Promise<number[]> {
-  const clean = [...new Set(names.map((n) => n.trim()).filter((n) => n.length > 0))];
+  const clean = [
+    ...new Set(names.map((n) => arabicDigits(n.trim())).filter((n) => n.length > 0)),
+  ];
   if (clean.length === 0) return [];
 
   await db
@@ -39,7 +42,7 @@ export async function ensureOrganizers(names: string[]): Promise<number[]> {
 }
 
 export async function ensureEvent(name: string | null): Promise<number | null> {
-  const clean = name?.trim();
+  const clean = name ? arabicDigits(name.trim()) : undefined;
   if (!clean) return null;
 
   await db.insert(events).values({ name: clean }).onConflictDoNothing();
@@ -157,7 +160,7 @@ export function parseTagNames(input: string[] | string): string[] {
   const raw = Array.isArray(input) ? input : [input];
   const cleaned = raw
     .flatMap((piece) => piece.split(/[\s,]+/))
-    .map((piece) => piece.replace(/^#+/, "").trim())
+    .map((piece) => arabicDigits(piece.replace(/^#+/, "").trim()))
     .filter((piece) => piece.length > 0 && piece.length <= 60);
   // ตัดซ้ำแบบไม่สนตัวพิมพ์ ให้ตรงกับ unique index บน lower(name)
   const seen = new Map<string, string>();
@@ -324,7 +327,7 @@ export async function createKind(
 ): Promise<number> {
   const [row] = await db
     .insert(recordKinds)
-    .values({ recordType, name: name.trim(), sort: 99 })
+    .values({ recordType, name: arabicDigits(name.trim()), sort: 99 })
     .returning({ id: recordKinds.id });
   if (!row) throw new Error("เพิ่มชนิดกิจกรรมไม่สำเร็จ");
   return row.id;
@@ -342,7 +345,7 @@ export async function renameKind(
   // ให้ผู้เรียกตอบว่า "มีชื่อนี้อยู่แล้ว" เพราะการยุบชนิดกระทบผลงานทุกใบที่ใช้อยู่
   const updated = await db
     .update(recordKinds)
-    .set({ name: name.trim() })
+    .set({ name: arabicDigits(name.trim()) })
     .where(eq(recordKinds.id, id))
     .returning({ id: recordKinds.id });
   return { ok: updated.length > 0, merged: false, moved: 0 };
@@ -374,7 +377,7 @@ export async function renameOrganizer(
   id: number,
   name: string,
 ): Promise<RenameResult> {
-  const clean = name.trim();
+  const clean = arabicDigits(name.trim());
   if (!clean) return { ok: false, merged: false, moved: 0 };
 
   const [twin] = await db
@@ -447,7 +450,7 @@ export async function renameEvent(
   id: number,
   name: string,
 ): Promise<RenameResult> {
-  const clean = name.trim();
+  const clean = arabicDigits(name.trim());
   if (!clean) return { ok: false, merged: false, moved: 0 };
 
   const [twin] = await db
