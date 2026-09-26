@@ -2328,6 +2328,13 @@ async function showTaxonomy() {
     ? "?q=" + encodeURIComponent(taxSearch) : ""));
   const rows = data[taxTab] || [];
   const orphans = isEvents ? (data.orphanRecords || []) : [];
+  /**
+   * กองแท็กที่ให้คลิกเลือกในกล่องแก้ไข อ่านจากคำตอบเดียวกันนี้ ไม่ยิงขอใหม่
+   *
+   * เข้าหน้านี้ตรง ๆ จาก URL จะไม่เคยผ่านจุดที่โหลด allTags มาก่อน กองแท็ก
+   * จึงว่างเปล่าทั้งที่มีแท็กอยู่จริง — คำตอบของ /taxonomy มีรายการแท็กครบอยู่แล้ว
+   */
+  if ((data.tags || []).length > 0) allTags = data.tags;
 
   const tabs = TAX_TABS.map((t) =>
     '<button class="btn ' + (t.id === taxTab ? "" : "ghost ") + 'sm" data-tab="' + t.id + '">'
@@ -2477,6 +2484,16 @@ function taxEdit(kind, row) {
   if (!row) return;
   const isRecord = kind === "record";
 
+  /**
+   * เก็บกวาดกล่องเก่าก่อนสร้างใหม่ — **ห้ามพึ่งจังหวะของ event "close"**
+   *
+   * เบราว์เซอร์ยิง close แบบเข้าคิว ไม่ใช่ทันที กด Esc แล้วกด "แก้ไข" ใบถัดไป
+   * ทันที กล่องเก่าจึงยังอยู่ใน DOM ตอนที่กล่องใหม่ถูกสร้าง แล้ว $("#tagBox")
+   * กับ $("#tdName") ไปเจอของกล่องเก่าก่อน — กล่องใหม่เลยไม่มีกองแท็กให้คลิก
+   * และการบันทึกอ่านค่าจากกล่องที่ปิดไปแล้ว (เจอตอนตรวจด้วยเบราว์เซอร์จริง)
+   */
+  for (const stale of document.querySelectorAll("dialog.taxdlg")) stale.remove();
+
   const dlg = document.createElement("dialog");
   dlg.className = "taxdlg";
   dlg.innerHTML =
@@ -2497,9 +2514,9 @@ function taxEdit(kind, row) {
           + '<select id="tdEvent" disabled>'
           + '<option value="">กำลังโหลดรายชื่องาน…</option></select></div>'
         : "")
-    + '<div class="field"><label>แท็ก</label>'
-    + '<input id="tdTags" value="' + esc((row.tags || []).map((t) => "#" + t).join(" "))
-    + '" placeholder="#แท็ก คั่นด้วยเว้นวรรค"></div>'
+    + tagField(row.tags, isRecord && (row.eventTags || []).length
+        ? "งานนี้ให้แท็ก #" + (row.eventTags || []).join(" #") + " มาอยู่แล้ว แก้ได้ที่เมนูชื่องาน"
+        : "")
     + (isRecord
         ? '<p class="muted" style="margin:0 0 10px;font-size:12px">แก้แล้วมีผลกับใบนี้ใบเดียว</p>'
         : '<p class="muted" style="margin:0 0 10px;font-size:12px">'
@@ -2511,7 +2528,16 @@ function taxEdit(kind, row) {
 
   document.body.appendChild(dlg);
   dlg.showModal();
-  const close = () => { dlg.close(); dlg.remove(); };
+  /**
+   * ทิ้งกล่องเมื่อปิด **ไม่ว่าจะปิดด้วยวิธีไหน**
+   *
+   * กล่องนี้สร้างใหม่ทุกครั้ง (ต่างจากกล่องอื่นในหน้านี้ที่ใช้ #dlg ตัวเดิมซ้ำ)
+   * กด Esc ปิดกล่องแต่ไม่ได้ลบโหนดทิ้ง พอเปิดกล่องถัดไปจึงมี id ซ้ำกันสองชุด
+   * แล้ว $("#tdName") คว้าของกล่องเก่าที่ปิดไปแล้วมาแทน — บันทึกทับค่าผิดใบ
+   * โดยไม่มีอะไรฟ้อง
+   */
+  dlg.addEventListener("close", () => dlg.remove());
+  const close = () => dlg.close();
   $("#tdCancel").onclick = close;
 
   /**
@@ -2522,12 +2548,21 @@ function taxEdit(kind, row) {
    * ทั้งที่จุดประสงค์คือย้ายรายการไปไว้ใต้งานอื่น
    */
   if (isRecord) void fillEventPicker(row.eventName || "");
+  paintTagField();
+
+  /**
+   * แนะนำชื่อที่มีอยู่แล้วตอนพิมพ์ — ที่นี่สำคัญกว่าที่อื่น
+   *
+   * หน้านี้มีหน้าที่หลักคือ **ผสานของที่ซ้ำกัน** และวิธีสั่งผสานคือพิมพ์ชื่อให้ตรง
+   * กับที่มีอยู่แล้วเป๊ะ ๆ การให้พิมพ์เองล้วนจึงขัดกับงานของหน้านี้โดยตรง
+   * — พิมพ์ผิดวรรคเดียวก็ได้ของใหม่แทนที่จะผสาน
+   */
+  attachSuggest($("#tdName"), isRecord ? "title" : "event");
 
   $("#tdSave").onclick = async () => {
     const name = $("#tdName").value.trim();
     if (!name) { $("#tdErr").textContent = "ชื่อต้องไม่ว่าง"; return; }
-    const tags = $("#tdTags").value.split(/[\s,]+/)
-      .map((t) => t.replace(/^#+/, "").trim()).filter(Boolean).slice(0, 20);
+    const tags = readTags().slice(0, 20);
 
     const done = busy($("#tdSave"));
     try {
