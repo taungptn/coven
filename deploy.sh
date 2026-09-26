@@ -84,5 +84,12 @@ rsync -a --stats \
 echo "==> rebuild"
 ssh "$HOST" "cd $REMOTE_DIR && $COMPOSE up -d --build app"
 
+# Caddyfile ถูก mount เข้าคอนเทนเนอร์ การ rsync ทับไม่ทำให้ Caddy อ่านใหม่เอง
+# เคยเพิ่ม route ใหม่แล้วลืมตรงนี้ ผลคือเส้นทางใหม่ได้ 404 จาก Caddy ทั้งที่
+# แอปลงทะเบียน route ไว้ถูกต้องแล้ว — ซึ่งไล่หาสาเหตุยากมากเพราะ log ฝั่งแอปเงียบสนิท
+echo "==> โหลดค่า Caddy ใหม่"
+ssh "$HOST" "cd $REMOTE_DIR && $COMPOSE exec -T caddy caddy reload --config /etc/caddy/Caddyfile" \
+  || echo "    ⚠️  โหลดค่า Caddy ใหม่ไม่สำเร็จ — ถ้าเพิ่งแก้ Caddyfile ต้องตามดูเอง"
+
 echo "==> log ล่าสุด"
 ssh "$HOST" "cd $REMOTE_DIR && $COMPOSE logs --tail 20 app"
