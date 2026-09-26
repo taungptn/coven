@@ -780,7 +780,7 @@ async function showMakeDoc() {
     '<select id="pick"></select></div>' +
     '<div class="ticks">' +
     '<label class="tick"><input type="checkbox" id="s_dev" checked>รายงานการพัฒนาตนเอง</label>' +
-    '<label class="tick"><input type="checkbox" id="s_honor" checked>รางวัลและเชิดชูเกียรติ</label>' +
+    '<label class="tick"><input type="checkbox" id="s_honor" checked>รางวัล และการได้รับการยกย่องเชิดชูเกียรติ</label>' +
     "</div>" +
     '<div id="msg"></div>' +
     '<button class="btn" id="make" style="width:100%">สร้างรายงาน</button>';

@@ -94,8 +94,6 @@ export async function runReport(request: ReportRequest): Promise<void> {
       await readyCard({
         url: `${config.publicBaseUrl}/report/${stored.token}`,
         scopeLabel: label,
-        sections: request.sections.map((section) => SECTION_LABEL[section]).join(" · "),
-        count: records.length,
         fiscalYear: request.fiscalYear,
         half: request.half,
       }),
@@ -115,15 +113,15 @@ const HALF_SHORT: Record<ReportHalf, string> = {
 };
 
 /**
- * การ์ดแจ้งว่ารายงานเสร็จ — **โครงอยู่ในโค้ด ถ้อยคำอยู่ในเทมเพลต**
+ * การ์ดแจ้งว่ารายงานเสร็จ — **เอาแค่ที่ต้องรู้เพื่อกดปุ่ม**
  *
- * ครูเห็นการ์ดนี้ในรายการแชทด้วย altText จึงต้องบอกได้ว่าคืออะไรโดยไม่ต้องเปิด
+ * เคยมีบรรทัดบอกหมวดกับจำนวนรายการด้วย ถอดออกตามที่เจ้าของระบบสั่ง — รายละเอียด
+ * พวกนั้นอยู่ในตัวเอกสารอยู่แล้ว การ์ดมีหน้าที่เดียวคือพาไปที่ไฟล์
+ * ที่เหลือไว้คือปีงบกับช่วงเวลา เพราะเป็นสิ่งเดียวที่แยกการ์ดสองใบในแชทออกจากกัน
  */
 async function readyCard(args: {
   url: string;
   scopeLabel: string;
-  sections: string;
-  count: number;
   fiscalYear: number;
   half: ReportHalf;
 }): Promise<LineOutgoingMessage> {
@@ -166,7 +164,6 @@ async function readyCard(args: {
             "sm",
             "#7B6A57",
           ),
-          line(args.sections + " · " + args.count + " รายการ", "sm", "#7B6A57"),
           {
             type: "button",
             style: "primary",

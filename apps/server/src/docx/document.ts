@@ -47,10 +47,17 @@ export interface DocxTableRow {
   lines: DocxLine[];
 }
 
+export type DocxAlign = "left" | "center";
+
 export type DocxBlock =
-  | { kind: "heading"; text: string }
-  | { kind: "text"; text: string }
+  /** หัวข้อ — ตัวหนาเสมอ ขนาดปรับได้เมื่อต้องการให้เด่นกว่าหัวข้อชั้นอื่น */
+  | { kind: "heading"; text: string; align?: DocxAlign; size?: number }
+  | { kind: "text"; text: string; align?: DocxAlign }
   | { kind: "table"; rows: DocxTableRow[] };
+
+/** 18pt กับ 20pt เป็นครึ่งพอยต์เหมือนกันหมด — ส่งเข้า block ได้ตรง ๆ */
+export const HEADING_SIZE = SIZE_HEADING;
+export const SECTION_SIZE = 40;
 
 export function escapeXml(value: string): string {
   return value
@@ -70,9 +77,16 @@ function runProps(bold: boolean, size: number): string {
   );
 }
 
-function paragraph(text: string, bold: boolean, size: number): string {
+function paragraph(
+  text: string,
+  bold: boolean,
+  size: number,
+  align: DocxAlign = "left",
+): string {
   return (
-    "<w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>"
+    "<w:p><w:pPr>"
+    + (align === "center" ? '<w:jc w:val="center"/>' : "")
+    + "<w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>"
     + "<w:r>" + runProps(bold, size)
     + `<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`
   );
@@ -128,8 +142,10 @@ export function buildDocxParts(blocks: DocxBlock[]): Record<string, Buffer> {
 
   const body = blocks
     .map((block) => {
-      if (block.kind === "heading") return paragraph(block.text, true, SIZE_HEADING);
-      if (block.kind === "text") return paragraph(block.text, false, SIZE_BODY);
+      if (block.kind === "heading") {
+        return paragraph(block.text, true, block.size ?? SIZE_HEADING, block.align);
+      }
+      if (block.kind === "text") return paragraph(block.text, false, SIZE_BODY, block.align);
 
       const rows = block.rows
         .map((row) => {

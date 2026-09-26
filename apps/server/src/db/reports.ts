@@ -37,7 +37,7 @@ export const SECTION_TYPES: Record<ReportSection, string[]> = {
 
 export const SECTION_LABEL: Record<ReportSection, string> = {
   development: "การพัฒนาตนเองและวิชาชีพ",
-  honor: "รางวัลและเชิดชูเกียรติ",
+  honor: "รางวัล และการได้รับการยกย่องเชิดชูเกียรติ",
 };
 
 export interface ReportScope {

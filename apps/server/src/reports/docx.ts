@@ -9,6 +9,7 @@ import {
 } from "../db/reports.js";
 import {
   buildDocx,
+  SECTION_SIZE,
   type DocxBlock,
   type DocxImage,
   type DocxLine,
@@ -77,10 +78,23 @@ export async function reportBlocks(
   args: BuildReportArgs,
   loadImages: ImageLoader = imagesFor,
 ): Promise<DocxBlock[]> {
+  /**
+   * หัวรายงานอยู่กลางหน้า ส่วนหัวข้อย่อยที่เป็นชื่อคนยังชิดซ้าย
+   *
+   * คนอ่านกวาดสายตาหาชื่อครูตามแนวขอบซ้าย ถ้าจัดกลางด้วยกันหมด ชื่อจะลอย
+   * อยู่คนละตำแหน่งทุกบรรทัดแล้วหายาก — ส่วนหัวเอกสารมีชิ้นเดียว จัดกลางได้
+   */
   const blocks: DocxBlock[] = [
-    { kind: "heading", text: "รายงานผลงานครู ปีงบประมาณ " + args.fiscalYear },
-    { kind: "text", text: args.scopeLabel },
-    { kind: "text", text: HALF_LABEL[args.half] },
+    {
+      kind: "heading",
+      align: "center",
+      text:
+        "รายงานผลการพัฒนาตนเองและวิชาชีพ การได้รับการยกย่องเชิดชูเกียรติ"
+        + " ปีงบประมาณ " + args.fiscalYear,
+    },
+    { kind: "text", align: "center", text: HALF_LABEL[args.half] },
+    { kind: "text", align: "center", text: "ของ " + args.scopeLabel },
+    { kind: "text", text: "" },
   ];
 
   if (args.records.length === 0) {
@@ -103,7 +117,12 @@ export async function reportBlocks(
     if (record.section !== seen.section) {
       flush();
       blocks.push({ kind: "text", text: "" });
-      blocks.push({ kind: "heading", text: SECTION_LABEL[record.section] });
+      blocks.push({
+        kind: "heading",
+        align: "center",
+        size: SECTION_SIZE,
+        text: SECTION_LABEL[record.section],
+      });
       seen.section = record.section;
       seen.subjectGroup = undefined;
       seen.staffId = undefined;
