@@ -5,7 +5,6 @@ import { getSetting, setSetting } from "../../db/settings.js";
 import { config } from "../../config.js";
 import { sanitizeFilename } from "../../storage/files.js";
 import { normalizeForDrive } from "../../storage/images.js";
-import type { Quad } from "../../storage/perspective.js";
 import { getDriveClient, type UploadedFile } from "./client.js";
 
 /**
@@ -36,8 +35,6 @@ import { getDriveClient, type UploadedFile } from "./client.js";
  */
 const GALLERY_ROOT_NAME = "เกียรติบัตรครู";
 
-/** โฟลเดอร์ย่อยเก็บสำเนาภาพเต็ม — แยกออกไปไม่ให้ปนกับใบที่ตัดกรอบแล้ว */
-const ORIGINALS_FOLDER = "ภาพเต็มก่อนตัดกรอบ";
 
 /** จำไว้ตลอดอายุ process — id ตายตัว ไม่มีวันเปลี่ยน */
 let galleryRootId: string | undefined;
@@ -141,8 +138,6 @@ export function buildImageFilename(args: {
   originalFilename: string | null;
   /** นามสกุลตามไฟล์ที่จะอัปจริง ไม่ใช่ของต้นฉบับ — ย่อแล้วเป็น JPEG เสมอ */
   mimeType?: string;
-  /** ต่อท้ายชื่อก่อนนามสกุล — ใช้กับสำเนาต้นฉบับที่เก็บคู่กับใบที่ตัดแล้ว */
-  suffix?: string;
 }): string {
   const date = args.startDate.replace(/-/g, "");
   const extension = args.mimeType
@@ -155,7 +150,7 @@ export function buildImageFilename(args: {
     shortTitle(args.title),
     args.code,
   ].join("-");
-  return sanitizeFilename(`${name}${args.suffix ?? ""}${extension}`);
+  return sanitizeFilename(`${name}${extension}`);
 }
 
 export interface UploadRecordImageArgs extends RecordFolderTarget {
@@ -164,13 +159,6 @@ export interface UploadRecordImageArgs extends RecordFolderTarget {
   originalFilename: string | null;
   mimeType: string;
   data: Buffer;
-  /**
-   * กรอบเกียรติบัตรสี่มุมที่โมเดลอ่านได้ — มีเฉพาะทาง LINE
-   *
-   * ทางที่ผู้ดูแลอัปเองจากหน้าเว็บ และสคริปต์กวาดของค้าง (upload-drive-backlog)
-   * ไม่มีค่านี้ ก็ย่อเฉย ๆ เหมือนเดิม ไม่ใช่ข้อผิดพลาด
-   */
-  corners?: Quad;
 }
 
 /**
@@ -260,14 +248,7 @@ export function recordFolderName(target: RecordFolderTarget): string {
  */
 export async function uploadRecordImage(
   args: UploadRecordImageArgs,
-): Promise<
-  | (UploadedFile & {
-      filename: string;
-      /** สำเนาภาพเต็มที่เก็บคู่กัน — มีเฉพาะตอนที่ตัดกรอบสำเร็จ */
-      fullFileId?: string;
-    })
-  | undefined
-> {
+): Promise<(UploadedFile & { filename: string }) | undefined> {
   const client = getDriveClient();
   const staffFolder = await ensureRecordFolder(args);
   if (!client || !staffFolder) return undefined;
@@ -280,12 +261,10 @@ export async function uploadRecordImage(
    */
   let data = args.data;
   let mimeType = args.mimeType;
-  let cropped = false;
   try {
-    const normalized = await normalizeForDrive(args.data, args.corners);
+    const normalized = await normalizeForDrive(args.data);
     data = normalized.data;
     mimeType = normalized.mimeType;
-    cropped = normalized.cropped;
   } catch (error) {
     console.error("[drive] ปรับขนาดภาพไม่สำเร็จ อัปต้นฉบับแทน:", error);
   }
@@ -298,47 +277,7 @@ export async function uploadRecordImage(
     data,
   });
 
-  /**
-   * ตัดกรอบแล้วต้องเก็บภาพเต็มไว้ด้วยเสมอ
-   *
-   * ไฟล์บนดิสก์ถูกลบทิ้งทันทีหลังอัปสำเร็จ (ดู discardLocalCopy) ถ้าไม่เก็บภาพเต็ม
-   * ไว้ที่นี่ ใบที่ตัดพลาดจะกู้ไม่ได้เลย — และการย้อนโค้ดกลับก็ไม่ช่วยอะไร
-   * เพราะภาพต้นฉบับหายไปแล้ว นี่คือทางย้อนกลับระดับข้อมูล ไม่ใช่ระดับโค้ด
-   *
-   * ย่อด้วยเหมือนกัน (ไม่ส่งกรอบไป) — เก็บไว้เป็นหลักฐาน ไม่ใช่เก็บไว้ให้เปลืองที่
-   * ล้มเหลวก็ปล่อยผ่าน ใบที่ตัดแล้วขึ้นไปเรียบร้อยแล้ว ไม่ควรพังตามกัน
-   */
-  let fullFileId: string | undefined;
-  if (cropped) {
-    try {
-      const full = await normalizeForDrive(args.data);
-      /**
-       * สำเนาภาพเต็มอยู่โฟลเดอร์ย่อย ไม่ปนกับใบจริง
-       *
-       * เดิมวางไว้ที่เดียวกัน คนเปิดดูเห็นสองไฟล์ต่อหนึ่งใบแล้วสับสนว่าอันไหน
-       * ของจริง — โดยเฉพาะโฟลเดอร์งานที่รวมใบของหลายคนไว้ด้วยกัน
-       * ยังเก็บไว้เหมือนเดิม เพราะเป็นทางย้อนกลับเดียวเมื่อตัดกรอบพลาด
-       * (ไฟล์บนดิสก์ถูกลบทันทีหลังอัปสำเร็จ)
-       */
-      const originals = await client.ensureFolder(staffFolder, ORIGINALS_FOLDER);
-      const saved = await client.uploadFile({
-        folderId: originals,
-        filename: buildImageFilename({
-          ...args,
-          mimeType: full.mimeType,
-          suffix: "-เต็มภาพ",
-        }),
-        mimeType: full.mimeType,
-        data: full.data,
-      });
-      // ต้องจด id ไว้ ไม่งั้นลบรายการแล้วสำเนานี้ค้างบน Drive ตลอดไป
-      fullFileId = saved.fileId;
-    } catch (error) {
-      console.error("[drive] เก็บสำเนาภาพเต็มไม่สำเร็จ:", error);
-    }
-  }
-
-  return { ...uploaded, filename, fullFileId };
+  return { ...uploaded, filename };
 }
 
 /**

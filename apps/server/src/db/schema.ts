@@ -504,9 +504,11 @@ export const teacherRecords = pgTable(
     extraImageSha256: text("extra_image_sha256"),
     extraDriveFileId: text("extra_drive_file_id"),
     /**
-     * สำเนาภาพเต็มที่เก็บคู่กับใบที่ตัดกรอบแล้ว — จดไว้เพื่อให้ลบตามไปได้
-     * ไม่จด = ไฟล์ค้างบน Drive ตลอดไป และเจ้าของระบบลบเองไม่ได้
-     * เพราะไฟล์เป็นของ service account
+     * **ของเก่า ไม่มีการเขียนใหม่แล้ว** — สำเนาภาพเต็มที่เคยเก็บคู่กับใบที่ตัดกรอบ
+     *
+     * ระบบตัดกรอบถูกถอดออกไปแล้ว ภาพที่เก็บคือภาพเต็มใบเดียวเสมอ แต่คอลัมน์นี้
+     * ต้องอยู่ต่อ เพราะแถวเก่ายังชี้ไปที่ไฟล์จริงบน Drive ที่ลบได้เฉพาะ
+     * service account — ทิ้งคอลัมน์ = ไฟล์ค้างตลอดไปโดยไม่มีใครลบได้
      */
     fullDriveFileId: text("full_drive_file_id"),
     extraDriveViewUrl: text("extra_drive_view_url"),

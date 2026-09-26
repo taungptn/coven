@@ -394,8 +394,6 @@ export async function setRecordDriveFile(args: {
   imageFilename: string;
   /** true = ช่องภาพเสริม (ปุ่มที่สอง) ไม่ใช่ภาพหลัก */
   extra?: boolean;
-  /** id ของสำเนาภาพเต็มที่เก็บคู่กัน — จดไว้เพื่อให้ลบตามไปได้ */
-  fullDriveFileId?: string;
 }): Promise<void> {
   const values = args.extra
     ? {
@@ -408,8 +406,6 @@ export async function setRecordDriveFile(args: {
         driveFileId: args.driveFileId,
         driveViewUrl: args.driveViewUrl,
         imageFilename: args.imageFilename,
-        // ไม่ส่งมา = ไม่แตะของเดิม (เปลี่ยนภาพหลักโดยไม่ได้ตัดกรอบใหม่)
-        ...(args.fullDriveFileId ? { fullDriveFileId: args.fullDriveFileId } : {}),
         updatedAt: new Date(),
       };
 

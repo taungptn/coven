@@ -259,7 +259,6 @@ export async function registerTravelOrderApi(app: FastifyInstance): Promise<void
               driveFileId: sent.fileId,
               driveViewUrl: sent.webViewLink,
               imageFilename: sent.filename,
-              fullDriveFileId: sent.fullFileId,
               extra,
             });
             await discardLocalCopy(record.id, stored.storagePath);
