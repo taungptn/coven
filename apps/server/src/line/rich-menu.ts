@@ -10,6 +10,7 @@
  */
 
 import { config } from "../config.js";
+import { openInExternalBrowser } from "../integrations/drive/folders.js";
 
 /** ขนาดที่ LINE รับ: 2500×1686 (สองแถว) หรือ 2500×843 (แถวเดียว) */
 export const RICH_MENU_WIDTH = 2500;
@@ -190,7 +191,10 @@ function actionFor(tile: MenuTile): LineRichMenuAction {
     return {
       type: "uri",
       label: tile.action.label,
-      uri: `https://drive.google.com/drive/folders/${config.googleDrive.galleryFolderId}`,
+      // เปิดด้วยเบราว์เซอร์ของเครื่อง — Google บล็อกการล็อกอินจาก webview ในแอป
+      uri: openInExternalBrowser(
+        `https://drive.google.com/drive/folders/${config.googleDrive.galleryFolderId}`,
+      ),
     };
   }
   const suffix = id ? LIFF_TILES[id] : undefined;

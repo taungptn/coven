@@ -383,11 +383,26 @@ export async function moveRecordImagesToFolder(
  * ส่วนการหาโฟลเดอร์หมวดของปีปัจจุบันคือการยิง Drive อีกสามครั้งเพื่อลิงก์ที่
  * ใช้ได้แค่ปีเดียว — พอขึ้นปีงบใหม่ก็กลายเป็นลิงก์ผิดโดยไม่มีอะไรบอก
  */
+/**
+ * บังคับให้ LINE เปิดลิงก์ด้วยเบราว์เซอร์ของเครื่อง ไม่ใช่เบราว์เซอร์ในแอป
+ *
+ * **จำเป็นกับลิงก์ Google** — เบราว์เซอร์ในไลน์คือ webview และ Google บล็อก
+ * การล็อกอินจาก webview ครูที่กดจากในไลน์จึงเจอ "You need access" หรือเข้าไป
+ * ด้วยบัญชีผิด ทั้งที่แชร์โฟลเดอร์ถูกต้องแล้ว
+ *
+ * ห้ามใส่กับลิงก์ LIFF — LIFF ต้องเปิดในแอปไลน์เท่านั้น ออกไปข้างนอกแล้วใช้ไม่ได้
+ */
+export function openInExternalBrowser(url: string): string {
+  return url + (url.includes("?") ? "&" : "?") + "openExternalBrowser=1";
+}
+
 export async function galleryFolderUrl(): Promise<string | undefined> {
   const id = await ensureGalleryRoot();
   /**
    * ไม่ใส่ /u/0/ — มันบังคับบัญชี Google ตัวแรกที่ล็อกอินอยู่ ครูที่มีหลายบัญชี
    * และบัญชีโรงเรียนไม่ได้อยู่อันแรกจะเปิดไม่ได้ ปล่อยให้ Drive เลือกเองปลอดภัยกว่า
    */
-  return id ? `https://drive.google.com/drive/folders/${id}` : undefined;
+  return id
+    ? openInExternalBrowser(`https://drive.google.com/drive/folders/${id}`)
+    : undefined;
 }
