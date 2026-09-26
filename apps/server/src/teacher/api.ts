@@ -265,8 +265,17 @@ export async function registerTeacherApi(app: FastifyInstance): Promise<void> {
     const [groups, people] = await Promise.all([listSubjectGroups(), listStaffForPicker()]);
     return reply.send({
       current: period,
-      // ย้อนหลังได้ห้าปีงบ พอสำหรับงานประเมินทุกแบบที่โรงเรียนใช้
-      years: Array.from({ length: 5 }, (_, i) => period.fiscalYear - i),
+      /**
+       * ปีที่เลือกได้ = ปีงบปัจจุบัน **−1 ถึง +2** เรียงใหม่ไปเก่า
+       *
+       * คำนวณจากปีปัจจุบันเสมอ ไม่ไล่เขียนปีไว้ตายตัว — เขียนตายตัวเมื่อไหร่
+       * ก็ต้องมีคนจำมาแก้ก่อนปีงบสุดท้ายจะมาถึง ซึ่งไม่มีวันจำได้
+       *
+       * เผื่อไปข้างหน้าสองปีเพราะใบที่ลงวันที่ล่วงหน้ามีจริง (เช่นเกียรติบัตร
+       * ที่ออกให้ล่วงหน้าก่อนงาน) และเพราะช่วงใกล้ขึ้นปีงบใหม่คนจะเริ่มทำรายงาน
+       * ของปีถัดไปก่อนวันที่ ๑ ตุลาคมเสมอ
+       */
+      years: [2, 1, 0, -1].map((offset) => period.fiscalYear + offset),
       subjectGroups: groups,
       staff: people,
       me: staffId,

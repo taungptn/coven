@@ -44,6 +44,10 @@ const LOGO_MARGIN = 70;
 /** ตัวการ์ตูนวางบนแผ่นกลม เว้นขอบไว้ไม่ให้หูชนเส้นวง */
 const LOGO_INSET = 36;
 
+/** วงกลมรูปน้องมุดสังในช่องที่ไม่มีหน้าที่ — ใหญ่กว่าตรามุมบนซ้ายมาก */
+const PORTRAIT_BOX = 430;
+const PORTRAIT_INSET = 26;
+
 /** LINE รับทั้ง PNG และ JPEG — ภาพชุดนี้เป็นสีพื้นเรียบ PNG จึงทั้งเล็กและคมกว่า */
 export const RICH_MENU_MIME = "image/png";
 export const RICH_MENU_EXT = "png";
@@ -170,6 +174,17 @@ function drawTile(tile: MenuTile): string {
     `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${background}"/>`,
   ];
 
+  /* ช่องรูปน้องมุดสัง — วาดแค่วงกลมรอง ตัวรูปไปวางทับตอน composite */
+  if (tile.portrait) {
+    const pcy = y + height / 2;
+    parts.push(
+      `<circle cx="${cx}" cy="${pcy}" r="${PORTRAIT_BOX / 2}" fill="${COLORS.badge}"/>` +
+        `<circle cx="${cx}" cy="${pcy}" r="${PORTRAIT_BOX / 2}" fill="none" ` +
+        `stroke="${COLORS.stripe}" stroke-width="6"/>`,
+    );
+    return parts.join("");
+  }
+
   // ช่องบนซ้ายมีตราอยู่มุมบน จึงต้องดันเนื้อหาลงมาไม่ให้ทับกัน
   if (tile.withLogo) {
     parts.push(logoBadge(x + LOGO_MARGIN + LOGO_BOX / 2, y + LOGO_MARGIN + LOGO_BOX / 2));
@@ -250,23 +265,38 @@ export async function renderRichMenuImage(): Promise<Buffer> {
     if (logo) break;
   }
 
-  const tile = MENU_TILES.find((item) => item.withLogo);
-  if (!logo || !tile) return base.toBuffer();
+  if (!logo) return base.toBuffer();
 
-  const size = LOGO_BOX - LOGO_INSET * 2;
-  const mark = await sharp(logo)
-    .resize(size, size, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
-    .png()
-    .toBuffer();
+  /**
+   * รูปน้องมุดสังถูกวางสองที่ที่ขนาดต่างกัน — ตรามุมบนซ้ายของช่องแรก
+   * กับรูปเต็มช่องของช่องที่ยังไม่มีหน้าที่ ย่อทีละขนาดตามที่ต้องใช้จริง
+   */
+  const overlays: { input: Buffer; left: number; top: number }[] = [];
 
-  return base
-    .composite([
-      {
-        input: mark,
+  const fit = async (box: number): Promise<Buffer> =>
+    sharp(logo)
+      .resize(box, box, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .png()
+      .toBuffer();
+
+  for (const tile of MENU_TILES) {
+    if (tile.withLogo) {
+      overlays.push({
+        input: await fit(LOGO_BOX - LOGO_INSET * 2),
         left: Math.round(tile.bounds.x + LOGO_MARGIN + LOGO_INSET),
         top: Math.round(tile.bounds.y + LOGO_MARGIN + LOGO_INSET),
-      },
-    ])
-    .png({ compressionLevel: 9 })
-    .toBuffer();
+      });
+    }
+    if (tile.portrait) {
+      const size = PORTRAIT_BOX - PORTRAIT_INSET * 2;
+      overlays.push({
+        input: await fit(size),
+        left: Math.round(tile.bounds.x + (tile.bounds.width - size) / 2),
+        top: Math.round(tile.bounds.y + (tile.bounds.height - size) / 2),
+      });
+    }
+  }
+
+  if (overlays.length === 0) return base.toBuffer();
+  return base.composite(overlays).png({ compressionLevel: 9 }).toBuffer();
 }

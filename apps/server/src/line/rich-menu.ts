@@ -88,7 +88,16 @@ export interface MenuTile {
   tone: "primary" | "accent" | "plain";
   /** วางโลโก้โรงเรียนไว้ในช่องนี้ */
   withLogo?: boolean;
-  action: LineRichMenuAction;
+  /**
+   * ไม่มี action = ช่องนั้นไม่ถูกลงทะเบียนเป็นพื้นที่กดบน LINE เลย
+   *
+   * ต่างจากการใส่ action ที่ไม่ทำอะไร — แบบนั้นครูกดแล้วมีอะไรบางอย่างเกิดขึ้น
+   * (ข้อความของตัวเองโผล่ในแชท หรือระบบตอบว่าไม่รู้จัก) ซึ่งอ่านออกว่า "พัง"
+   * ส่วนช่องที่กดแล้วเงียบสนิทอ่านออกว่า "ยังไม่เปิด" ซึ่งตรงกับความจริง
+   */
+  action?: LineRichMenuAction;
+  /** วาดหน้าน้องมุดสังเต็มช่องแทนไอคอนกับป้าย — ใช้กับช่องที่ยังไม่มีหน้าที่ */
+  portrait?: boolean;
 }
 
 /**
@@ -123,7 +132,7 @@ export const MENU_TILES: readonly MenuTile[] = [
   },
   {
     bounds: { x: 0, y: ROW_HEIGHT, width: 833, height: ROW_HEIGHT },
-    label: "สรุปรายงานของฉัน\nตรวจสอบแก้ไขรายงาน",
+    label: "สรุปรายงานของฉัน\nตรวจสอบแก้ไข",
     icon: "clipboard",
     tone: "plain",
     action: {
@@ -134,7 +143,7 @@ export const MENU_TILES: readonly MenuTile[] = [
   },
   {
     bounds: { x: 833, y: ROW_HEIGHT, width: 834, height: ROW_HEIGHT },
-    label: "ดูคลังภาพ\nเกียรติบัตร/รางวัล",
+    label: "เข้า Drive เก็บภาพ\nและฟอร์มงานบุคคล",
     icon: "gallery",
     tone: "plain",
     action: {
@@ -146,15 +155,15 @@ export const MENU_TILES: readonly MenuTile[] = [
     },
   },
   {
+    /**
+     * ช่องรูปน้องมุดสัง — **ยังไม่มีหน้าที่ ตามที่เจ้าของระบบสั่ง**
+     * ฟอร์มงานบุคคลย้ายไปรวมกับปุ่ม Drive ข้าง ๆ แล้ว
+     */
     bounds: { x: 1667, y: ROW_HEIGHT, width: 833, height: ROW_HEIGHT },
-    label: "ฟอร์มงานบุคคล",
+    label: "",
     icon: "form",
     tone: "plain",
-    action: {
-      type: "postback",
-      label: "ฟอร์มงานบุคคล",
-      data: `${POSTBACK_PREFIX}hr_forms`,
-    },
+    portrait: true,
   },
 ];
 
@@ -174,6 +183,8 @@ const LIFF_TILES: Partial<Record<MenuActionId, string>> = {
 };
 
 function actionFor(tile: MenuTile): LineRichMenuAction {
+  // ผู้เรียกกรองช่องที่ไม่มี action ออกไปแล้ว — เช็คซ้ำเพื่อให้ตัวตรวจชนิดพอใจ
+  if (!tile.action) throw new Error("ช่องนี้ไม่มีการกระทำ ไม่ควรถูกเรียก");
   if (tile.action.type !== "postback") return tile.action;
 
   const id = parseMenuPostback(tile.action.data);
@@ -232,7 +243,8 @@ export function buildRichMenuDefinition(): RichMenuDefinition {
     selected: true,
     name: RICH_MENU_NAME,
     chatBarText: RICH_MENU_CHAT_BAR_TEXT,
-    areas: MENU_TILES.map((tile) => ({
+    // ช่องที่ไม่มี action ไม่ถูกลงทะเบียนเป็นพื้นที่กด — LINE ไม่บังคับให้พื้นที่ครอบทั้งภาพ
+    areas: MENU_TILES.filter((tile) => tile.action !== undefined).map((tile) => ({
       bounds: tile.bounds,
       action: actionFor(tile),
     })),
