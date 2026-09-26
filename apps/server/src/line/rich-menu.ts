@@ -149,7 +149,7 @@ export const MENU_TILES: readonly MenuTile[] = [
   },
   {
     bounds: { x: 833, y: ROW_HEIGHT, width: 834, height: ROW_HEIGHT },
-    label: "เข้า Drive เก็บภาพ\nและฟอร์มงานบุคคล",
+    label: "Drive คลังภาพ\nและ ฟอร์มงานบุคคล",
     icon: "gallery",
     tone: "plain",
     action: {
