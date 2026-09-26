@@ -106,6 +106,25 @@ export class LineClient {
     await this.request("/message/reply", { replyToken, messages });
   }
 
+  /**
+   * ชื่อที่ครูตั้งไว้ในโปรไฟล์ LINE ของตัวเอง
+   *
+   * เหตุการณ์ webhook ไม่ได้แนบชื่อมาด้วย มีแต่ userId ต้องถามเอา — ฟรี
+   * ไม่กินโควตาข้อความ แต่เป็นอีกหนึ่ง round trip จึงถามเฉพาะตอนที่ยังไม่รู้จักคน
+   *
+   * **ชื่อนี้ไม่ใช่ชื่อจริง** ครูตั้งเป็นอะไรก็ได้ ("🌸ครูแอน🌸" / "Ann") ใช้ทักทาย
+   * ได้ แต่ห้ามใช้แทนชื่อในทะเบียนบุคลากรเด็ดขาด ผลงานต้องผูกกับทะเบียนเท่านั้น
+   */
+  async profileName(userId: string): Promise<string | undefined> {
+    const text = await this.call("GET", `${API_BASE}/profile/${userId}`);
+    const parsed: unknown = JSON.parse(text);
+    const name =
+      parsed && typeof parsed === "object" && "displayName" in parsed
+        ? (parsed as { displayName?: unknown }).displayName
+        : undefined;
+    return typeof name === "string" && name.trim() ? name.trim() : undefined;
+  }
+
   /** ส่งแบบ push — ใช้ได้ตลอดเวลา แต่กินโควตาข้อความรายเดือน */
   async push(to: string, messages: LineOutgoingMessage[]): Promise<void> {
     await this.request("/message/push", { to, messages });

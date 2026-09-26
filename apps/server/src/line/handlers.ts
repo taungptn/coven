@@ -214,6 +214,16 @@ async function galleryMessage(): Promise<LineOutgoingMessage> {
   };
 }
 
+/** ชื่อโปรไฟล์ LINE — ล้มเหลวคืน undefined ไม่โยนต่อ */
+async function lineDisplayName(userId: string): Promise<string | undefined> {
+  const client = getLineClient();
+  if (!client) return undefined;
+  return client.profileName(userId).catch((error: unknown) => {
+    console.error("[line] อ่านชื่อโปรไฟล์ไม่สำเร็จ:", error);
+    return undefined;
+  });
+}
+
 /**
  * ครูกดปุ่มบนเมนูลัดใต้แชท
  *
@@ -278,15 +288,26 @@ async function handleMessage(
 
   // ยังไม่ผูกบัญชี — เข้าโหมดผูกบัญชี ไม่สร้างงาน ไม่เรียกโมเดล
   if (!linked) {
+    /**
+     * ถามชื่อโปรไฟล์ LINE มาใช้ทักทาย — **เฉพาะคนที่ยังไม่ได้ผูกบัญชี**
+     *
+     * คนที่ผูกแล้วมีชื่อจริงจากทะเบียนบุคลากรอยู่แล้ว ซึ่งดีกว่าชื่อโปรไฟล์เสมอ
+     * การถามซ้ำทุกข้อความจึงเป็น round trip ที่ไม่ได้อะไรกลับมา
+     *
+     * ล้มเหลวก็ทักทายแบบไม่มีชื่อ ไม่ใช่ตอบไม่ได้ — ชื่อเป็นของประดับ
+     */
+    const displayName = await lineDisplayName(userId);
+
     if (message.type === "image") {
       await deps.reply(event.replyToken, [
-        { type: "text", text: await askName() },
+        { type: "text", text: await askName(displayName) },
       ]);
       return;
     }
     const result = await handleEnrollmentMessage({
       lineUserId: userId,
       text: message.text,
+      displayName,
     });
     await deps.reply(event.replyToken, [{ type: "text", text: result.text }]);
     return;

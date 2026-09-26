@@ -25,8 +25,13 @@ import {
  * ถ้าผูกผิดคน ผู้ดูแลปลดให้ได้ที่หน้า dashboard
  */
 
-/** ข้อความทั้งหมดแก้ได้จากหน้า dashboard — ดู db/templates.ts */
-export const askName = (): Promise<string> => getTemplate("ask_name");
+/**
+ * ข้อความทั้งหมดแก้ได้จากหน้า dashboard — ดู db/templates.ts
+ *
+ * ไม่รู้ชื่อโปรไฟล์ก็ไม่เป็นไร getTemplate ตัดบรรทัดที่ตัวแปรว่างทิ้งให้เอง
+ */
+export const askName = (displayName?: string): Promise<string> =>
+  getTemplate("ask_name", { "ชื่อไลน์": displayName ?? "" });
 
 /** ผลลัพธ์ที่ผู้เรียกต้องส่งกลับไปหาครู */
 export interface EnrollmentReply {
