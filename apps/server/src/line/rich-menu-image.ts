@@ -114,7 +114,7 @@ function escapeXml(value: string): string {
 }
 
 /** ไอคอนหนึ่งตัว วางกึ่งกลางที่ (cx, cy) ให้สูงเท่า size */
-function icon(name: MenuTile["icon"], cx: number, cy: number, size: number, color: string): string {
+export function icon(name: MenuTile["icon"], cx: number, cy: number, size: number, color: string): string {
   const scale = size / 100;
   const x = cx - size / 2;
   const y = cy - size / 2;
