@@ -124,6 +124,25 @@ function shortTitle(title: string, maxLength = 24): string {
 }
 
 /**
+ * นามสกุลตามชนิดไฟล์จริง
+ *
+ * เดิมเดาแค่ "มี png ไหม ไม่งั้น .jpg" ซึ่งถูกตราบใดที่ย่อภาพสำเร็จ (ได้ JPEG เสมอ)
+ * แต่พอย่อไม่สำเร็จ ระบบจะอัปต้นฉบับขึ้นไปพร้อมชื่อ .jpg ทั้งที่ข้างในเป็น heic
+ * หรือ bmp — Drive เปิดไม่ขึ้น และคนที่โหลดไปใช้ต่อก็เปิดไม่ได้เหมือนกัน
+ */
+const EXTENSION_BY_MIME: Record<string, string> = {
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/gif": ".gif",
+  "image/webp": ".webp",
+  "image/heic": ".heic",
+  "image/heif": ".heic",
+  "image/avif": ".avif",
+  "image/bmp": ".bmp",
+  "image/tiff": ".tif",
+};
+
+/**
  * ชื่อไฟล์ที่อธิบายตัวเองได้
  *
  * ตั้งใจให้อ่านออกโดยไม่ต้องเปิดฐานข้อมูล และค้นเจอใน Drive ด้วยชื่อครูหรือรหัสร่าง
@@ -141,7 +160,7 @@ export function buildImageFilename(args: {
 }): string {
   const date = args.startDate.replace(/-/g, "");
   const extension = args.mimeType
-    ? (args.mimeType.includes("png") ? ".png" : ".jpg")
+    ? (EXTENSION_BY_MIME[args.mimeType] ?? ".jpg")
     : extname(args.originalFilename ?? "").toLowerCase() || ".jpg";
   const name = [
     date,
@@ -258,6 +277,7 @@ export async function uploadRecordImage(
    * (ทั้งทาง LINE และทางที่ผู้ดูแลอัปเองจากหน้าเว็บ)
    *
    * ย่อไม่สำเร็จก็ยังอัปต้นฉบับขึ้นไป — ภาพขนาดไม่ตรงมาตรฐานยังดีกว่าไม่มีภาพเลย
+   * heic กับ bmp ย่อไม่ได้เสมอ (ดู isImageMime) ตกมาทางนี้ทุกใบโดยไม่ใช่ความผิดพลาด
    */
   let data = args.data;
   let mimeType = args.mimeType;
@@ -266,7 +286,7 @@ export async function uploadRecordImage(
     data = normalized.data;
     mimeType = normalized.mimeType;
   } catch (error) {
-    console.error("[drive] ปรับขนาดภาพไม่สำเร็จ อัปต้นฉบับแทน:", error);
+    console.warn("[drive] ย่อภาพไม่ได้ อัปต้นฉบับแทน (" + args.mimeType + "):", error);
   }
 
   const filename = buildImageFilename({ ...args, mimeType });

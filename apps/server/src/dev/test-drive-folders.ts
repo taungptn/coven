@@ -5,7 +5,8 @@
  * เพราะลิงก์อ้างด้วย file id แต่ไปโผล่ผิดโฟลเดอร์ ซึ่งจะรู้ตัวก็ต่อเมื่อมีคนเปิด
  * Drive ไล่ดูแล้วหาไม่เจอ
  */
-import { recordFolderName } from "../integrations/drive/folders.js";
+import { buildImageFilename, recordFolderName } from "../integrations/drive/folders.js";
+import { guessMimeType, isImageMime } from "../storage/files.js";
 
 let failures = 0;
 function check(label: string, got: string, want: string): void {
@@ -89,6 +90,34 @@ check(
   }),
   "ไม่ระบุ",
 );
+
+/**
+ * ── นามสกุลไฟล์กับชนิดภาพที่รับได้ ──────────────────────────
+ *
+ * สองเรื่องนี้พังแบบเงียบเหมือนกัน: ปฏิเสธไฟล์ที่ควรรับ ครูเห็นแค่ "รับเฉพาะไฟล์ภาพ"
+ * ทั้งที่เลือกภาพมาจริง · ตั้งนามสกุลผิด ไฟล์ขึ้น Drive ไปแล้วแต่เปิดไม่ขึ้น
+ */
+const ไฟล์ = {
+  startDate: "2026-07-20", firstName: "ชุติมา", lastName: "ทองชนะ",
+  title: "อบรม AI", code: "AB12", originalFilename: "IMG_1234.HEIC",
+};
+
+check("ย่อสำเร็จได้ JPEG → นามสกุล .jpg",
+  buildImageFilename({ ...ไฟล์, mimeType: "image/jpeg" }).slice(-4), ".jpg");
+check("ย่อไม่สำเร็จ ต้นฉบับเป็น heic → ต้องไม่ตั้งชื่อว่า .jpg",
+  buildImageFilename({ ...ไฟล์, mimeType: "image/heic" }).slice(-5), ".heic");
+check("ต้นฉบับเป็น bmp → .bmp ไม่ใช่ .jpg",
+  buildImageFilename({ ...ไฟล์, mimeType: "image/bmp" }).slice(-4), ".bmp");
+check("png ยังเป็น .png เหมือนเดิม",
+  buildImageFilename({ ...ไฟล์, mimeType: "image/png" }).slice(-4), ".png");
+
+for (const [name, want] of [
+  ["IMG_1234.HEIC", true], ["หน้าจอ.png", true], ["scan.bmp", true],
+  ["สแกน.TIFF", true], ["เกียรติบัตร.pdf", false], ["รายชื่อ.xlsx", false],
+] as const) {
+  const got = isImageMime(guessMimeType(name));
+  check(`"${name}" นับเป็นภาพ`, String(got), String(want));
+}
 
 console.log(failures === 0 ? "\nผ่านทั้งหมด" : `\nไม่ผ่าน ${failures} ข้อ`);
 process.exit(failures === 0 ? 0 : 1);

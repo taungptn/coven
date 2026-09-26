@@ -180,6 +180,17 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".gif": "image/gif",
   ".webp": "image/webp",
+  /**
+   * รูปจาก iPhone เป็น .heic ตั้งแต่ปี 2017 — ทางเว็บ (หน้าครู/หน้าผู้ดูแล) ครู
+   * หยิบจากแอปไฟล์มาอัปได้ตรง ๆ จึงเจอนามสกุลนี้เยอะ ส่วนทาง LINE ไม่เคยเจอ
+   * เพราะ LINE แปลงเป็น JPEG ให้ก่อนส่งเสมอ
+   */
+  ".heic": "image/heic",
+  ".heif": "image/heif",
+  ".avif": "image/avif",
+  ".bmp": "image/bmp",
+  ".tif": "image/tiff",
+  ".tiff": "image/tiff",
   ".txt": "text/plain",
   ".md": "text/markdown",
   ".csv": "text/csv",
@@ -193,10 +204,31 @@ export function guessMimeType(filename: string, fallback?: string): string {
   return MIME_BY_EXTENSION[ext] ?? fallback ?? "application/octet-stream";
 }
 
+/**
+ * ชนิดไฟล์ที่ถือว่าเป็น "ภาพ" และรับเข้าระบบได้
+ *
+ * **กว้างกว่าที่ sharp ย่อได้โดยตั้งใจ** — วัดจากของจริงบนทั้งเครื่องพัฒนาและ VPS:
+ * jpeg · png · gif · webp · tiff · avif ย่อได้ ส่วน **heic ถอดรหัสไม่ได้**
+ * (libheif อ่านโครงไฟล์ออกแต่ไม่มีตัวถอด HEVC ซึ่งติดสิทธิบัตร) และ bmp
+ * sharp ไม่รองรับเลย
+ *
+ * สองตัวหลังยังรับไว้แล้วอัปต้นฉบับขึ้น Drive ตรง ๆ — Drive เปิดดูได้ และหน้าเว็บ
+ * แสดงภาพด้วย "ลิงก์ไป Drive" ไม่ใช่ <img> จึงไม่มีอะไรพัง เสียแค่ไม่ได้ย่อ
+ * การปฏิเสธด้วยคำว่า "รับเฉพาะไฟล์ภาพ" ทั้งที่ครูเลือกภาพมาจริง ๆ แย่กว่ามาก
+ * เพราะครูแก้เองไม่ได้และไม่รู้ด้วยว่าต้องทำอะไร
+ */
 export function isImageMime(mimeType: string): boolean {
-  return ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(
-    mimeType,
-  );
+  return [
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "image/heic",
+    "image/heif",
+    "image/avif",
+    "image/bmp",
+    "image/tiff",
+  ].includes(mimeType);
 }
 
 export function isPdfMime(mimeType: string): boolean {

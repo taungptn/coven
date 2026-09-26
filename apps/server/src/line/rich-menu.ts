@@ -123,7 +123,7 @@ export const MENU_TILES: readonly MenuTile[] = [
   },
   {
     bounds: { x: 0, y: ROW_HEIGHT, width: 833, height: ROW_HEIGHT },
-    label: "ตรวจสอบแก้ไข\nรายงาน",
+    label: "สรุปรายงานของฉัน\nตรวจสอบแก้ไขรายงาน",
     icon: "clipboard",
     tone: "plain",
     action: {
