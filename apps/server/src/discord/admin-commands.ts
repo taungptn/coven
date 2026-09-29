@@ -46,6 +46,9 @@ import { config } from "../config.js";
 import { MyOfficeLoginError } from "../integrations/myoffice/client.js";
 import {
   clearScoutPause,
+  NETWORK_FAILS_TO_PAUSE,
+  networkFailureInfo,
+  networkFailures,
   runGuardedCheck,
   scoutPause,
 } from "../integrations/myoffice/guard.js";
@@ -515,10 +518,15 @@ async function replyMyOffice(message: Message, argument: string): Promise<void> 
       await message.reply(`✅ เข้าได้ครับ\n${lines.join("\n")}`);
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
+      const network = networkFailureInfo(error);
       await message.reply(
         error instanceof MyOfficeLoginError
           ? `🔴 ล็อกอินไม่ผ่าน — หยุดตรวจอัตโนมัติไว้แล้ว กันบัญชีถูกบล็อกซ้ำ\n${text}`
-          : `⚠️ เข้าไม่สำเร็จ (ไม่ใช่เรื่องรหัสผ่าน ตารางยังเดินตามเดิม): ${text.slice(0, 300)}`,
+          : network
+            ? `🟠 ${text} — ลองซ้ำในรอบนี้แล้วก็ยังไม่ติด ` +
+              `(ติดกัน ${network.consecutive}/${NETWORK_FAILS_TO_PAUSE} รอบ` +
+              `${network.paused ? " หยุดตรวจไว้แล้ว" : ""}) · ไม่ใช่เรื่องรหัสผ่าน`
+            : `⚠️ เข้าไม่สำเร็จ (ไม่ใช่เรื่องรหัสผ่าน ตารางยังเดินตามเดิม): ${text.slice(0, 300)}`,
       );
     }
     return;
@@ -538,6 +546,7 @@ async function replyMyOffice(message: Message, argument: string): Promise<void> 
   }
 
   const paused = enabled ? await scoutPause() : undefined;
+  const failing = enabled && !paused ? await networkFailures() : 0;
   await message.reply(
     !enabled
       ? "การเฝ้าดู MyOffice **ปิดอยู่** ที่ `.env` (MYOFFICE_SCOUT_ENABLED=false)"
@@ -545,6 +554,9 @@ async function replyMyOffice(message: Message, argument: string): Promise<void> 
         ? `การเฝ้าดู MyOffice **หยุดอยู่** ตั้งแต่ ${paused.at} — ${paused.reason}\n` +
           "ลองหนึ่งครั้งด้วย `/หนังสือ ตรวจ` ผ่านแล้วค่อย `/หนังสือ เปิด`"
         : `การเฝ้าดู MyOffice **เปิดอยู่** ตรวจตามตาราง \`${checkCron}\` (เวลาไทย)\n` +
+          (failing > 0
+            ? `ต่อเว็บไม่ติดติดกัน ${failing}/${NETWORK_FAILS_TO_PAUSE} รอบ — ครบแล้วจะหยุดเอง\n`
+            : "") +
           "`/หนังสือ ตรวจ` เข้าไปดูทันทีหนึ่งรอบ",
   );
 }

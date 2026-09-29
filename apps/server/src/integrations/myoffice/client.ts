@@ -35,6 +35,21 @@ class CookieJar {
 export class MyOfficeLoginError extends Error {}
 
 /**
+ * ต่อเว็บไม่ติด / เว็บล่ม — ไม่เกี่ยวกับบัญชีเลย เพราะคำขอไปไม่ถึงหรือเว็บตอบไม่ได้
+ *
+ * แยกจาก MyOfficeLoginError ให้ขาด: เว็บล่มแล้วส่งหน้า error กลับมา ถ้าปล่อยให้ไหลไปถึง
+ * ขั้นตรวจว่าล็อกอินสำเร็จไหม จะถูกนับเป็น "รหัสผิด" แล้วดึงเบรกผิดชนิด
+ * (เจอจริงเมื่อ ๒๙ ก.ย. ๖๙ 16:30 — ต่อไม่ติด ๑๐ วินาที แล้วสิบนาทีต่อมาก็กลับมาเอง)
+ */
+export class MyOfficeNetworkError extends Error {}
+
+/** รหัสความผิดพลาดของเครือข่ายที่ undici แนบมาใน cause — ไว้บอกคนอ่านว่าล้มแบบไหน */
+function networkCode(error: unknown): string {
+  const cause = (error as { cause?: { code?: unknown } } | undefined)?.cause;
+  return typeof cause?.code === "string" ? cause.code : "ไม่ทราบสาเหตุ";
+}
+
+/**
  * ตัวเชื่อมต่อระบบ MyOffice ของโรงเรียน
  *
  * จุดที่ต้องระวังเป็นพิเศษ: ต้องตามรีไดเรกต์เอง (redirect: "manual")
@@ -60,19 +75,32 @@ export class MyOfficeClient {
     let current = url;
 
     for (let hop = 0; hop <= maxHops; hop += 1) {
-      const response = await fetch(current, {
-        method: init.method ?? "GET",
-        body: hop === 0 ? init.body : undefined,
-        redirect: "manual",
-        headers: {
-          cookie: this.jar.header(),
-          "user-agent": UA,
-          referer: `${this.baseUrl}/`,
-          ...(hop === 0 && init.body
-            ? { "content-type": "application/x-www-form-urlencoded" }
-            : {}),
-        },
-      });
+      let response: Response;
+      try {
+        response = await fetch(current, {
+          method: init.method ?? "GET",
+          body: hop === 0 ? init.body : undefined,
+          redirect: "manual",
+          headers: {
+            cookie: this.jar.header(),
+            "user-agent": UA,
+            referer: `${this.baseUrl}/`,
+            ...(hop === 0 && init.body
+              ? { "content-type": "application/x-www-form-urlencoded" }
+              : {}),
+          },
+        });
+      } catch (error) {
+        // fetch ปฏิเสธเฉพาะตอนเครือข่ายล้ม (HTTP error ไม่ทำให้ปฏิเสธ) — ทุกกรณีที่นี่คือต่อไม่ติด
+        throw new MyOfficeNetworkError(`ต่อเว็บ MyOffice ไม่ติด (${networkCode(error)})`, {
+          cause: error,
+        });
+      }
+
+      // เว็บล่มหรือยุ่ง — ห้ามอ่านหน้า error นี้ต่อ ไม่งั้นขั้นล็อกอินจะเข้าใจว่ารหัสผิด
+      if (response.status >= 500) {
+        throw new MyOfficeNetworkError(`เว็บ MyOffice ขัดข้อง (HTTP ${response.status})`);
+      }
 
       this.jar.absorb(response);
 

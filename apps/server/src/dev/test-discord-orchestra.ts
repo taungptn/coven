@@ -31,8 +31,23 @@ import {
 } from "../discord/notify.js";
 import { clearWebhookCache, rememberBotUser } from "../discord/voices.js";
 import { config } from "../config.js";
-import { MyOfficeLoginError } from "../integrations/myoffice/client.js";
-import { clearScoutPause, pauseScout, scoutPause } from "../integrations/myoffice/guard.js";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+
+import {
+  MyOfficeClient,
+  MyOfficeLoginError,
+  MyOfficeNetworkError,
+} from "../integrations/myoffice/client.js";
+import {
+  clearScoutPause,
+  NETWORK_FAILS_TO_PAUSE,
+  networkFailureInfo,
+  networkFailures,
+  pauseScout,
+  runGuardedCheck,
+  scoutPause,
+} from "../integrations/myoffice/guard.js";
 
 const results: Array<{ name: string; ok: boolean; detail: string }> = [];
 const expect = (name: string, ok: boolean, detail: string): void => {
@@ -236,10 +251,92 @@ async function main(): Promise<void> {
       config.myoffice.checkCron === "0,30 8-16 * * *" || Boolean(process.env.MYOFFICE_CHECK_CRON),
       config.myoffice.checkCron,
     );
+
+    // ── เบรกชนิดต่อไม่ติด (ตรวจปลอม ไม่แตะเว็บจริง) ──────────────────
+    await clearScoutPause();
+    let calls = 0;
+    const downSite = async (): Promise<never> => {
+      calls += 1;
+      throw new MyOfficeNetworkError("ต่อเว็บ MyOffice ไม่ติด (UND_ERR_CONNECT_TIMEOUT)");
+    };
+    const outcomes: Array<{ consecutive: number; paused: boolean } | undefined> = [];
+    for (let round = 0; round < NETWORK_FAILS_TO_PAUSE; round += 1) {
+      outcomes.push(
+        await runGuardedCheck({ check: downSite, retryDelayMs: 0 }).then(
+          () => undefined,
+          (error: unknown) => networkFailureInfo(error),
+        ),
+      );
+    }
+    expect(
+      "ต่อไม่ติด: ลองซ้ำหนึ่งครั้งในแต่ละรอบ",
+      calls === NETWORK_FAILS_TO_PAUSE * 2,
+      `${calls} ครั้งใน ${NETWORK_FAILS_TO_PAUSE} รอบ`,
+    );
+    expect(
+      `ต่อไม่ติด: นับรอบติดกัน · ครบ ${NETWORK_FAILS_TO_PAUSE} รอบจึงหยุด ไม่ใช่หยุดตั้งแต่รอบแรก`,
+      outcomes.map((o) => `${o?.consecutive}${o?.paused ? "หยุด" : ""}`).join(",") ===
+        ["1", "2", `${NETWORK_FAILS_TO_PAUSE}หยุด`].join(",") &&
+        (await scoutPause())?.reason.includes("ไม่ติด") === true,
+      outcomes.map((o) => `${o?.consecutive}${o?.paused ? "หยุด" : ""}`).join(","),
+    );
+    await clearScoutPause();
+    expect("สั่งเปิดแล้วตัวนับรอบกลับเป็นศูนย์", (await networkFailures()) === 0, "");
+
+    let flaky = 0;
+    const blip = async () => {
+      flaky += 1;
+      if (flaky === 1) throw new MyOfficeNetworkError("สะดุด");
+      return [];
+    };
+    await runGuardedCheck({ check: downSite, retryDelayMs: 0 }).catch(() => undefined);
+    const recovered = await runGuardedCheck({ check: blip, retryDelayMs: 0 }).then(
+      () => true,
+      () => false,
+    );
+    expect(
+      "สะดุดครั้งเดียวแล้วลองซ้ำผ่าน = รอบนั้นผ่าน และตัวนับที่ค้างอยู่กลับเป็นศูนย์",
+      recovered && flaky === 2 && (await networkFailures()) === 0 && !(await scoutPause()),
+      `ผ่าน=${recovered} · ลอง ${flaky} ครั้ง · ตัวนับ ${await networkFailures()}`,
+    );
+
+    let loginCalls = 0;
+    await runGuardedCheck({
+      check: async () => {
+        loginCalls += 1;
+        throw new MyOfficeLoginError("รหัสผิด");
+      },
+      retryDelayMs: 0,
+    }).catch(() => undefined);
+    expect(
+      "รหัสผิด: หยุดทันทีและไม่ลองซ้ำ (ต่างจากต่อไม่ติด)",
+      loginCalls === 1 && (await scoutPause())?.reason === "รหัสผิด",
+      `ลอง ${loginCalls} ครั้ง`,
+    );
+
+    // เว็บล่มตอบ 502 / พอร์ตปิด ต้องเป็น "ต่อไม่ติด" ไม่ใช่ "รหัสผิด" — ใช้เซิร์ฟเวอร์ในเครื่องเท่านั้น
+    const broken = createServer((_req, res) => {
+      res.writeHead(502, { "content-type": "text/html" });
+      res.end("<html>Bad Gateway</html>");
+    });
+    await new Promise<void>((resolve) => broken.listen(0, "127.0.0.1", resolve));
+    const port = (broken.address() as AddressInfo).port;
+    const on502 = await new MyOfficeClient(`http://127.0.0.1:${port}`, "u", "p")
+      .login()
+      .then(() => "ผ่าน", (error: unknown) => (error as Error).constructor.name);
+    await new Promise<void>((resolve) => broken.close(() => resolve()));
+    const onClosed = await new MyOfficeClient(`http://127.0.0.1:${port}`, "u", "p")
+      .login()
+      .then(() => "ผ่าน", (error: unknown) => (error as Error).constructor.name);
+    expect(
+      "เว็บตอบ 5xx หรือพอร์ตปิด = ต่อไม่ติด ไม่ถูกนับเป็นรหัสผิด",
+      on502 === "MyOfficeNetworkError" && onClosed === "MyOfficeNetworkError",
+      `502 → ${on502} · พอร์ตปิด → ${onClosed}`,
+    );
   } finally {
     // คืนสถานะเดิมของเครื่องนี้ — เทสต์ต้องไม่ปลดเบรกที่ระบบดึงไว้จริง
+    await clearScoutPause();
     if (pausedBefore) await pauseScout(pausedBefore.reason);
-    else await clearScoutPause();
   }
 
   // ── ห้องแจ้งหนังสือจากตาราง ────────────────────────────────────

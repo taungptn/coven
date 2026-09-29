@@ -14,7 +14,12 @@ import {
 import { addBoardNote } from "../db/work.js";
 import { notifyAlert } from "../discord/notify.js";
 import { MyOfficeLoginError } from "../integrations/myoffice/client.js";
-import { runGuardedCheck, scoutPause } from "../integrations/myoffice/guard.js";
+import {
+  NETWORK_FAILS_TO_PAUSE,
+  networkFailureInfo,
+  runGuardedCheck,
+  scoutPause,
+} from "../integrations/myoffice/guard.js";
 import { notifyTaskFailed, notifyTaskFinished } from "../notify/index.js";
 import {
   CHECK_MYOFFICE_QUEUE,
@@ -157,6 +162,26 @@ export async function startWorker(): Promise<void> {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error("[scout] ตรวจ MyOffice ล้มเหลว:", error);
+
+      /*
+       * ต่อไม่ติดยังไม่ถึงเกณฑ์ = จดแค่ log ไม่เตือน
+       * สะดุดครั้งเดียวแล้วขึ้นสีแดง "fetch failed" อ่านแล้วเหมือนระบบพัง ทั้งที่รอบหน้าก็หายเอง
+       */
+      const network = networkFailureInfo(error);
+      if (network && !network.paused) {
+        console.log(
+          `[scout] ต่อไม่ติดรอบที่ ${network.consecutive}/${NETWORK_FAILS_TO_PAUSE} ติดกัน — ยังไม่เตือน`,
+        );
+        return;
+      }
+      if (network?.paused) {
+        await notifyAlert(
+          `🟠 ต่อเว็บ MyOffice ไม่ติด ${network.consecutive} รอบติดกัน — **หยุดตรวจไว้ก่อน** ` +
+            "(ไม่ใช่เรื่องรหัสผ่าน บัญชีปกติ)\n" +
+            "เว็บกลับมาแล้วพิมพ์ `/หนังสือ ตรวจ` ผ่านแล้วค่อย `/หนังสือ เปิด`",
+        ).catch(() => undefined);
+        return;
+      }
       await notifyAlert(
         error instanceof MyOfficeLoginError
           ? `🔴 ล็อกอิน MyOffice ไม่ผ่าน — **หยุดตรวจอัตโนมัติแล้ว** กันบัญชีถูกบล็อกซ้ำ\n` +
