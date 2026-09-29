@@ -165,11 +165,20 @@ function toImageMediaType(mimeType: string): ImageMediaType | undefined {
   }
 }
 
+/**
+ * บทสนทนาหนึ่งตาในที่เดียวกัน — ไม่มี agentId = ถือเป็นของตัวเอง (สคริปต์ทดสอบเก่าส่งมาแบบนั้น)
+ */
+export interface HistoryTurn {
+  agentId?: string;
+  input: string;
+  result: string;
+}
+
 export interface RunAgentArgs {
   task: TaskRow;
   files: TaskFileRow[];
-  /** บทสนทนาก่อนหน้าใน thread เดียวกัน (เก่า -> ใหม่) */
-  history: Array<{ input: string; result: string }>;
+  /** บทสนทนาก่อนหน้าใน thread เดียวกัน (เก่า -> ใหม่) — ของทุกตัวในที่นั้น */
+  history: HistoryTurn[];
   /** ใช้โมเดลอื่นแทนที่ประกาศไว้ใน agent — สำหรับสคริปต์เทียบโมเดลเท่านั้น */
   modelOverride?: string;
   /** ใช้ระดับการคิดอื่นแทนที่ประกาศไว้ — สำหรับสคริปต์เทียบเท่านั้น */
@@ -263,25 +272,77 @@ function describeFilesOnly(files: TaskFileRow[]): string[] {
   );
 }
 
-function buildMessages(
+/** ความยาวสูงสุดต่อหนึ่งรายการในบันทึกของเพื่อนร่วมทีม — ของเต็มอยู่บนกระดานและในตารางงาน */
+const TEAM_TURN_CHARS = 1500;
+
+function clipTurn(text: string): string {
+  const trimmed = text.trim();
+  return trimmed.length > TEAM_TURN_CHARS
+    ? `${trimmed.slice(0, TEAM_TURN_CHARS - 1)}…`
+    : trimmed;
+}
+
+/**
+ * แยกประวัติเป็นของตัวเองกับของเพื่อนร่วมทีม
+ *
+ * เดิมกรองของตัวอื่นทิ้งไปเลยตั้งแต่ชั้นฐานข้อมูล เพื่อกันไม่ให้คำพูดของตัวอื่นถูก replay
+ * เป็นบท assistant ของตัวเอง — ถูกครึ่งเดียว: กันการปนได้จริง แต่ทำให้ทุกตัวตาบอด
+ * พอ @กุ้บกิ้บ เข้ามาในเธรดหนังสือ มันไม่เห็นทั้งสรุปหนังสือ (บันทึกไว้ในนามโฟ้ดโฟ้ด)
+ * และไม่เห็นว่าคุยอะไรกันมา วงที่สมาชิกไม่ได้ยินกันไม่ใช่วง
+ *
+ * ตอนนี้หลักเดิมยังอยู่ครบ — **ของตัวอื่นไม่มีวันไปอยู่ในบท assistant** —
+ * แค่ย้ายไปเป็นบริบทที่ติดป้ายว่าใครพูด แทนที่จะทิ้ง
+ */
+export function splitHistory(
+  history: readonly HistoryTurn[],
+  selfId: string,
+): { own: HistoryTurn[]; team: HistoryTurn[] } {
+  const own: HistoryTurn[] = [];
+  const team: HistoryTurn[] = [];
+  for (const turn of history) {
+    (!turn.agentId || turn.agentId === selfId ? own : team).push(turn);
+  }
+  return { own, team };
+}
+
+export function renderTeamHistory(
+  team: readonly HistoryTurn[],
+  agentName: (agentId: string) => string,
+): string | undefined {
+  if (team.length === 0) return undefined;
+  const lines = team.map((turn) => {
+    const who = agentName(turn.agentId ?? "");
+    return `• งานที่${who}รับ: ${clipTurn(turn.input)}\n  ${who}ตอบ: ${clipTurn(turn.result)}`;
+  });
+  return (
+    "ก่อนหน้านี้ที่นี่ เพื่อนร่วมทีมทำงานกับเจ้าของระบบไว้ (เก่า → ใหม่) " +
+    "อ่านเป็นบริบท — คำตอบเหล่านี้เป็นของเพื่อน ไม่ใช่ของคุณ:\n" +
+    lines.join("\n")
+  );
+}
+
+export function buildMessages(
   task: TaskRow,
   fileBlocks: Anthropic.Beta.BetaContentBlockParam[],
   fileNotes: string[],
-  history: Array<{ input: string; result: string }>,
+  history: readonly HistoryTurn[],
   board?: string,
+  agentName: (agentId: string) => string = (agentId) => agentId,
 ): Anthropic.Beta.BetaMessageParam[] {
   const messages: Anthropic.Beta.BetaMessageParam[] = [];
+  const { own, team } = splitHistory(history, task.agentId);
 
-  for (const turn of history) {
+  for (const turn of own) {
     messages.push({ role: "user", content: turn.input });
     messages.push({ role: "assistant", content: turn.result });
   }
 
   /**
-   * กระดานงานมาก่อน โจทย์อยู่ท้ายสุด — สิ่งที่ต้องลงมือทำควรเป็นสิ่งสุดท้ายที่อ่าน
-   * ไม่ใช่ถูกกลบอยู่กลางกองบริบท
+   * บันทึกของเพื่อน → กระดานงาน → โจทย์อยู่ท้ายสุด
+   * สิ่งที่ต้องลงมือทำควรเป็นสิ่งสุดท้ายที่อ่าน ไม่ใช่ถูกกลบอยู่กลางกองบริบท
    */
   const text = [
+    renderTeamHistory(team, agentName),
     board,
     task.input,
     fileNotes.length > 0
@@ -403,6 +464,7 @@ export async function runAgent(args: RunAgentArgs): Promise<RunAgentResult> {
     history,
     [projectNotes, board].filter((part): part is string => Boolean(part)).join("\n\n") ||
       undefined,
+    agentName,
   );
 
   let toolCalls = 0;

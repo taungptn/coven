@@ -244,6 +244,8 @@ export const agentRoutes = pgTable("agent_routes", {
   agentId: text("agent_id").notNull(),
   /** ชื่อห้องไว้ให้คนอ่านออก — id ของ Discord จำไม่ได้ */
   label: text("label"),
+  /** "chat" = ห้องคุย · "notices" = ห้องแจ้งหนังสือใหม่จาก MyOffice (มีได้ห้องเดียว) */
+  kind: text("kind").notNull().default("chat"),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

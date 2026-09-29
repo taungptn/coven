@@ -1,6 +1,11 @@
 import { ThreadAutoArchiveDuration, type Message } from "discord.js";
 
-import { getAgent, listAgents, requireAgent } from "../agents/registry.js";
+import {
+  agentByName,
+  getAgent,
+  listAgents,
+  requireAgent,
+} from "../agents/registry.js";
 import { addNote, listNotes } from "../db/memory.js";
 import {
   explicitRoute,
@@ -135,7 +140,10 @@ export async function handleAdminCommand(
           "**เธรด = โปรเจกต์** จำเท่ากัน **บวก** บันทึกที่เอเจ้นท์จดไว้ ซึ่งไม่หลุดจนกว่าจะ `/ปิด`\n" +
           "คำตอบมาเป็น reply ใต้ข้อความที่สั่ง จึงตามได้ว่าอันไหนตอบเรื่องไหน " +
           "แม้จะสั่งค้างไว้หลายเรื่องพร้อมกัน\n\n" +
-          "**คำสั่ง** — ห้องเป็นของผมเสมอ งานของผู้เชี่ยวชาญไปอยู่ในเธรด\n" +
+          "**เรียกใครก็ได้** — `@กุ้บกิ้บ` หรือ reply ข้อความของตัวไหน ตัวนั้นรับงานข้อความนั้นเอง\n" +
+          "   ห้องไม่เปลี่ยนเจ้าของ ข้อความถัดไปที่ไม่ได้เรียกใครก็กลับไปหาเจ้าของห้องเหมือนเดิม\n" +
+          "   ตอนผมส่งงานต่อ บรีฟจะขึ้นให้เห็นในห้อง แล้วผลงานมาเกาะใต้บรีฟนั้น\n\n" +
+          "**คำสั่ง**\n" +
           "`/มอบ <ชื่อ> <งาน>` — แตกเธรดให้ตัวนั้น **แล้วเริ่มงานเลย** (แนบไฟล์มาด้วยได้)\n" +
           "   เช่น `/มอบ กุ้บกิ้บ ออกคำสั่งไปราชการ ๑๑๓ ครูศุภิสิทธิ์`\n" +
           "   พิมพ์ในเธรดที่มีอยู่แล้ว = มอบเธรดนั้นให้ ไม่แตกใหม่\n" +
@@ -246,27 +254,6 @@ const NOT_A_BOX =
  * มีไว้เพราะเลิกแตกเธรดอัตโนมัติแล้ว การแยกจึงต้องเป็นสิ่งที่ "สั่งเมื่อต้องการ"
  * ไม่ใช่สิ่งที่เกิดขึ้นเองทุกครั้งแล้วต้องทนอยู่กับมัน
  */
-/**
- * หาเอเจ้นท์จากคำแรกที่ผู้ใช้พิมพ์ — ชื่อไทย · ชื่ออังกฤษ · id
- *
- * ไม่ตรงใครก็คืน undefined แล้วให้คำนั้นเป็นส่วนหนึ่งของชื่อเรื่องตามเดิม
- * ดีกว่าเดาว่าน่าจะหมายถึงใคร แล้วเปิดเธรดให้คนที่ผู้ใช้ไม่ได้เรียก
- *
- * ตัดตัวที่ผูกกับช่องทางเดียวออก (น้องมุดสังอยู่กับ LINE) — เปิดเธรดให้มันใน Discord
- * ได้เธรดที่ไม่มีใครตอบ
- */
-function agentByName(word: string): string | undefined {
-  const key = word.trim().toLowerCase();
-  if (key.length === 0) return undefined;
-  return listAgents().find(
-    (agent) =>
-      !agent.internalOnly &&
-      (agent.id.toLowerCase() === key ||
-        agent.name.toLowerCase() === key ||
-        (agent.nameEn ?? "").toLowerCase() === key),
-  )?.id;
-}
-
 async function replyNewThread(
   message: Message,
   title: string,

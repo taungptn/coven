@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 
 import { DEFAULT_AGENT_ID, getAgent } from "../agents/registry.js";
 import { config } from "../config.js";
@@ -41,14 +41,36 @@ export function routeDefaults(): RouteDefault[] {
     }));
 }
 
-let cache: Map<string, string> | undefined;
+/**
+ * ห้องใช้ทำอะไร — ห้องคุย หรือห้องแจ้งหนังสือใหม่จาก MyOffice
+ *
+ * ห้องแจ้งหนังสือเลือกจากหน้าเว็บได้ ไม่ต้องแก้ DISCORD_CHANNEL_WEB_MONITOR ใน .env
+ * (เจ้าของระบบลบห้องใน Discord ทิ้งมาแล้วสองรอบ และการแก้ .env บน VPS มีกับดัก inode)
+ */
+export type RouteKind = "chat" | "notices";
 
-async function load(): Promise<Map<string, string>> {
+interface CachedRoute {
+  agentId: string;
+  kind: RouteKind;
+}
+
+let cache: Map<string, CachedRoute> | undefined;
+
+async function load(): Promise<Map<string, CachedRoute>> {
   if (cache) return cache;
   const rows = await db
-    .select({ channelId: agentRoutes.channelId, agentId: agentRoutes.agentId })
+    .select({
+      channelId: agentRoutes.channelId,
+      agentId: agentRoutes.agentId,
+      kind: agentRoutes.kind,
+    })
     .from(agentRoutes);
-  cache = new Map(rows.map((row) => [row.channelId, row.agentId]));
+  cache = new Map(
+    rows.map((row) => [
+      row.channelId,
+      { agentId: row.agentId, kind: row.kind === "notices" ? "notices" : "chat" },
+    ]),
+  );
   return cache;
 }
 
@@ -68,7 +90,7 @@ export async function explicitRoute(
 ): Promise<string | undefined> {
   if (!channelId) return undefined;
   try {
-    const found = (await load()).get(channelId);
+    const found = (await load()).get(channelId)?.agentId;
     return found && getAgent(found) ? found : undefined;
   } catch (error) {
     console.error("[routes] อ่านตารางเส้นทางไม่ได้:", error);
@@ -88,7 +110,7 @@ export async function resolveAgentForChannel(
 ): Promise<string> {
   if (!channelId) return DEFAULT_AGENT_ID;
   try {
-    const found = (await load()).get(channelId);
+    const found = (await load()).get(channelId)?.agentId;
     if (found && getAgent(found)) return found;
     if (found) {
       console.error(
@@ -117,10 +139,29 @@ export async function listenChannels(): Promise<Set<string>> {
   return ids;
 }
 
+/**
+ * ห้องที่ใช้แจ้งหนังสือใหม่จาก MyOffice
+ *
+ * แถวในตารางที่ตั้งเป็น notices มาก่อน → ห้องใน .env ตามเดิม (WEB_MONITOR แล้วค่อยห้องหลัก)
+ * ต้องเป็นห้องที่บอทฟังอยู่เสมอ ไม่งั้นเธรดที่เปิดให้หนังสือแต่ละฉบับจะตอบต่อไม่ได้ —
+ * แถวในตารางถูกฟังอยู่แล้วโดยปริยาย ส่วนห้องใน .env อยู่ใน routeDefaults()
+ */
+export async function noticeChannel(): Promise<string | undefined> {
+  try {
+    for (const [channelId, route] of await load()) {
+      if (route.kind === "notices") return channelId;
+    }
+  } catch (error) {
+    console.error("[routes] อ่านห้องแจ้งหนังสือไม่ได้ ใช้ค่าใน .env:", error);
+  }
+  return config.discord.channels.webMonitor ?? config.discord.channels.fodfod;
+}
+
 export interface RouteRow {
   channelId: string;
   label: string | null;
   agentId: string;
+  kind: RouteKind;
   /** true = ยังเป็นค่าตั้งต้น ยังไม่เคยถูกแก้ */
   isDefault: boolean;
   defaultAgentId: string;
@@ -137,6 +178,8 @@ export async function listRoutes(): Promise<RouteRow[]> {
       channelId: preset.channelId,
       label: preset.label,
       agentId: preset.agentId,
+      kind:
+        preset.channelId === config.discord.channels.webMonitor ? "notices" : "chat",
       isDefault: true,
       defaultAgentId: preset.agentId,
     });
@@ -148,6 +191,7 @@ export async function listRoutes(): Promise<RouteRow[]> {
       channelId: row.channelId,
       label: row.label ?? preset?.label ?? null,
       agentId: row.agentId,
+      kind: row.kind === "notices" ? "notices" : "chat",
       isDefault: false,
       // ห้องที่ผู้ดูแลเพิ่มเอง ไม่มีค่าตั้งต้นของตัวเอง — คืนค่าเดิมคือกลับไปหาโฟ้ดโฟ้ด
       defaultAgentId: preset?.defaultAgentId ?? DEFAULT_AGENT_ID,
@@ -157,18 +201,44 @@ export async function listRoutes(): Promise<RouteRow[]> {
   return [...byId.values()];
 }
 
+/**
+ * ตั้งเส้นทางของห้อง — ไม่ส่ง kind มา = คงชนิดเดิมไว้ (แถวใหม่เป็นห้องคุย)
+ *
+ * `/มอบ` ในเธรดเรียกตัวนี้โดยไม่รู้เรื่องชนิดห้องเลย ถ้าเขียนทับเป็น chat ทุกครั้ง
+ * ห้องแจ้งหนังสือจะหายไปเงียบ ๆ เพราะคำสั่งที่ไม่เกี่ยวกันเลย
+ */
 export async function setRoute(
   channelId: string,
   agentId: string,
   label?: string | null,
+  kind?: RouteKind,
 ): Promise<void> {
-  await db
-    .insert(agentRoutes)
-    .values({ channelId, agentId, label: label ?? null })
-    .onConflictDoUpdate({
-      target: agentRoutes.channelId,
-      set: { agentId, label: label ?? null, updatedAt: new Date() },
-    });
+  await db.transaction(async (tx) => {
+    /*
+     * ห้องแจ้งหนังสือมีได้ห้องเดียว — ตั้งห้องใหม่แล้วห้องเก่ากลับเป็นห้องคุยเอง
+     *
+     * ถ้ามีสองห้อง ระบบจะหยิบห้องไหนก็ได้ตามลำดับที่ฐานข้อมูลคืนมา ซึ่งเปลี่ยนได้
+     * โดยไม่มีใครแตะอะไร หนังสือจะไปโผล่คนละห้องแบบสุ่ม
+     */
+    if (kind === "notices") {
+      await tx
+        .update(agentRoutes)
+        .set({ kind: "chat", updatedAt: new Date() })
+        .where(and(eq(agentRoutes.kind, "notices"), ne(agentRoutes.channelId, channelId)));
+    }
+    await tx
+      .insert(agentRoutes)
+      .values({ channelId, agentId, label: label ?? null, kind: kind ?? "chat" })
+      .onConflictDoUpdate({
+        target: agentRoutes.channelId,
+        set: {
+          agentId,
+          label: label ?? null,
+          ...(kind ? { kind } : {}),
+          updatedAt: new Date(),
+        },
+      });
+  });
   clearRouteCache();
 }
 

@@ -84,7 +84,7 @@ pnpm -r typecheck                            # ตรวจ type ทั้ง wo
 
 ```bash
 cd apps/server
-for t in test-agent-system test-agent-admin test-cert-agent-wiring test-line-journey test-admin; do
+for t in test-agent-system test-agent-admin test-discord-orchestra test-cert-agent-wiring test-line-journey test-admin; do
   pnpm exec tsx src/dev/$t.ts
 done
 ```
@@ -127,10 +127,22 @@ done
 - **ใครรับงานจากที่ไหน** → ตาราง `agent_routes` · ห้องตั้งที่ `/admin/agents` เท่านั้น
   (เลือกห้องจากรายการที่บอทเห็นจริง ไม่ต้องคัดลอก id · ห้องที่ถูกลบไปแล้วมีป้ายเตือน)
   **ไม่ต้องแก้ `DISCORD_CHANNEL_*` ใน .env เพื่อเพิ่มห้อง** — แถวในตารางทำให้บอทฟังทันที
-  **ห้องใน Discord เป็นของตัวตั้งต้นเสมอ** สลับตัวคุยในห้องด้วยคำสั่งไม่ได้ —
+  **ห้องใน Discord เป็นของตัวตั้งต้นเสมอ** สลับเจ้าของห้องด้วยคำสั่งไม่ได้ —
   `/มอบ <ชื่อ> <งาน>` แตกเธรดใหม่ให้แทน (เคยสลับได้แล้วพบว่าห้องค้างอยู่กับตัวอื่น
   โดยไม่มีอะไรบอก แล้วทุกข้อความหลังจากนั้นไปผิดตัว)
+  **แต่เรียกตัวอื่นได้ต่อข้อความ** — @บัญชีบอท → reply ข้อความของตัวไหน → พิมพ์ `@ชื่อ` ขึ้นต้น
+  มีผลกับชุดข้อความนั้นชุดเดียว ห้องไม่เปลี่ยนเจ้าของ (`discord/addressing.ts`)
   เธรดที่ไม่ได้ตั้งใช้ของห้องแม่ (ใช้ `explicitRoute` ไม่ใช่ `resolveAgentForChannel` ซึ่งถอยไปค่าตั้งต้นเสมอ)
+  **ห้องแจ้งหนังสือ MyOffice** เลือกที่ `/admin/agents` ช่อง "ใช้เป็น" (มีได้ห้องเดียว) —
+  ไม่ต้องแก้ `DISCORD_CHANNEL_WEB_MONITOR` · Discord เปิดด้วยโทเคน + owner เท่านั้น
+  `DISCORD_CHANNEL_FODFOD` ไม่บังคับแล้ว ลบห้องทิ้งหมดก็ไม่ทำให้ Discord ดับ
+- **การส่งงานต่อขึ้นให้เห็นในห้อง** — `delegate` โพสต์บรีฟในนามคนส่งแล้วผลงานเกาะใต้บรีฟ ·
+  `ask_agent` โพสต์คำถาม-คำตอบ (`speakAs` ใน `discord/notify.ts`) ไม่เรียกโมเดลเพิ่ม
+  ประวัติในที่เดียวกันเห็นกันทุกตัว แต่ของตัวอื่น**ไม่มีวันเป็นบท assistant** ของตัวเอง
+  (`splitHistory` ใน `agents/runtime.ts`)
+- **บุคลิกอยู่ใน `systemPrompt`** ของไฟล์นิยาม ไม่ใช่ในสกิล — แก้ทับจากหน้าเว็บได้
+  ระวัง: ค่าที่แก้ทับจากหน้าเว็บ (`agent_overrides` · `skill_overrides`) บังฉบับในโค้ดทั้งช่อง
+  แก้ในโค้ดแล้วไม่เห็นผล ให้ดูสองตารางนี้บน VPS ก่อน
 - เพิ่มเครื่องมือใหม่ → `tools/impl/` + ลงทะเบียนใน `tools/types.ts` (พร้อม `TOOL_INFO`) และ `tools/registry.ts`
 - **ค้นคน** → `find_staff` (ทะเบียน — คนนี้เป็นใคร) · **ค้นผลงาน** → `search_records` (คนนี้ทำอะไรไว้)
   สองอันนี้สลับกันไม่ได้ ครูที่ยังไม่มีผลงานสักใบจะไม่โผล่ใน `search_records` เลย

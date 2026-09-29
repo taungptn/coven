@@ -1,6 +1,7 @@
 import type { Message } from "discord.js";
 
-import { typingAs } from "./voices.js";
+import { mentionedUserIds } from "./addressing.js";
+import { agentForUser, typingAs } from "./voices.js";
 
 /**
  * รวมข้อความที่พิมพ์ติด ๆ กันให้เป็นงานเดียว
@@ -114,7 +115,11 @@ export function collectMessage(message: Message): void {
    */
   const channel = message.channel;
   const parentId = channel.isThread() ? channel.parentId : null;
-  void typingAs(channel.id, parentId).then((sent) => {
+  // @ใครมา ตัวนั้นพิมพ์ — ดูได้จากเนื้อข้อความทันที ไม่ต้องรอดึงข้อความที่ถูก reply
+  const called = mentionedUserIds(message.content)
+    .map((id) => agentForUser(id))
+    .find((id): id is string => Boolean(id));
+  void typingAs(channel.id, parentId, called).then((sent) => {
     if (!sent && "sendTyping" in channel) {
       void channel.sendTyping().catch(() => undefined);
     }

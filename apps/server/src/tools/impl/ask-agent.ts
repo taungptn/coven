@@ -11,6 +11,7 @@ import {
   markTaskRunning,
 } from "../../db/repo.js";
 import { addBoardNote } from "../../db/work.js";
+import { agentMention, clipForShow, speakAs } from "../../discord/notify.js";
 import type { ToolContext } from "../types.js";
 
 /** ชื่อขั้นของงานที่เกิดจากการถาม — ใช้กันไม่ให้ถามซ้อนกันไปเรื่อย ๆ */
@@ -92,6 +93,23 @@ export function makeAskAgent(ctx: ToolContext) {
         `${ctx.task.agentId} ถาม ${target.id}`,
       );
 
+      /*
+       * คำถามกับคำตอบขึ้นให้เห็นในห้อง — ปรึกษากันต่อหน้า ไม่ใช่ในที่มืด
+       *
+       * เหตุผลเดียวกับบรีฟของ delegate: ของพวกนี้เกิดอยู่แล้ว การโพสต์ไม่เรียกโมเดลเพิ่ม
+       * และทำให้เจ้าของระบบเห็นว่าคำตอบสุดท้ายมาจากความเห็นของใคร
+       */
+      const discordPlace =
+        ctx.task.source === "discord" && ctx.task.sourceRef ? ctx.task.sourceRef : undefined;
+      const askedId = discordPlace
+        ? await speakAs({
+            channelId: discordPlace,
+            agentId: ctx.task.agentId,
+            content: `${agentMention(target.id)} ขอถามหน่อย\n${clipForShow(input.question)}`,
+            replyToId: ctx.task.sourceMessageId,
+          })
+        : undefined;
+
       /**
        * ทำทันทีในเทิร์นนี้ ไม่ผ่านคิว — ผู้ถามรอคำตอบอยู่
        *
@@ -121,6 +139,15 @@ export function makeAskAgent(ctx: ToolContext) {
           title: `ตอบคำถามจาก ${ctx.task.agentId}`,
           body: result.text,
         }).catch(() => undefined);
+
+        if (discordPlace && askedId) {
+          await speakAs({
+            channelId: discordPlace,
+            agentId: target.id,
+            content: clipForShow(result.text),
+            replyToId: askedId,
+          });
+        }
 
         ctx.onToolCall("ask_agent", `ถาม ${target.name}`);
         return `${target.name} ตอบว่า:\n\n${result.text}`;

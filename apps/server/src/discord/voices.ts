@@ -39,6 +39,28 @@ function tokenEnvName(agentId: string): string {
 const restCache = new Map<string, REST>();
 
 /**
+ * user id ของบัญชีบอท → เอเจ้นท์เจ้าของบัญชี
+ *
+ * ต้องรู้ว่า `<@123>` ในข้อความคือใคร และ reply ที่ข้อความของบัญชีไหนหมายถึงเรียกใคร
+ * (ดู discord/addressing.ts) — จดตอนบูตจากคำขอ `GET /users/@me` ที่ทำอยู่แล้ว ไม่มีคำขอเพิ่ม
+ */
+const botUsers = new Map<string, string>();
+
+export function rememberBotUser(userId: string, agentId: string): void {
+  botUsers.set(userId, agentId);
+}
+
+export function agentForUser(userId: string): string | undefined {
+  return botUsers.get(userId);
+}
+
+/** ทางกลับ — user id ของบัญชีเอเจ้นท์ตัวนี้ (ยังไม่มีบัญชีหรือยังบูตไม่เสร็จ = undefined) */
+export function botUserOf(agentId: string): string | undefined {
+  for (const [userId, owner] of botUsers) if (owner === agentId) return userId;
+  return undefined;
+}
+
+/**
  * บัญชีบอทของเอเจ้นท์ตัวนี้
  *
  * ตัวตั้งต้น (โฟ้ดโฟ้ด) **เป็นเจ้าของบัญชีบอทหลักอยู่แล้ว** จึงไม่ต้องตั้งโทเคนแยก —
@@ -71,10 +93,13 @@ async function bytesOf(file: SendFile): Promise<Buffer> {
 }
 
 /**
- * ส่งด้วยบัญชีของเอเจ้นท์เอง — คืน false ถ้าไม่มีบัญชีหรือส่งไม่สำเร็จ
+ * ส่งด้วยบัญชีของเอเจ้นท์เอง — คืน id ของข้อความ หรือ undefined ถ้าไม่มีบัญชีหรือส่งไม่สำเร็จ
  *
  * ล้มเหลวแล้วต้องให้ผู้เรียกถอยไปทางอื่นเสมอ ห้ามให้ผลงานหายเพราะบอทตัวที่สอง
  * ยังไม่ถูกเชิญเข้าเซิร์ฟเวอร์ หรือโทเคนหมดอายุ
+ *
+ * คืน id (ไม่ใช่แค่สำเร็จ/ไม่สำเร็จ) เพราะบรีฟที่ส่งต่องานต้องเป็นจุดที่คำตอบของ
+ * ผู้เชี่ยวชาญมาเกาะ — ต้องรู้ว่าข้อความนั้นคือข้อความไหน
  */
 export async function sendAsAgentBot(
   agentId: string,
@@ -82,12 +107,12 @@ export async function sendAsAgentBot(
   content: string,
   files: SendFile[],
   replyToId?: string | null,
-): Promise<boolean> {
+): Promise<string | undefined> {
   const rest = agentBot(agentId);
-  if (!rest) return false;
+  if (!rest) return undefined;
 
   try {
-    await rest.post(Routes.channelMessages(channelId), {
+    const sent = (await rest.post(Routes.channelMessages(channelId), {
       body: {
         content,
         ...(replyToId
@@ -102,11 +127,11 @@ export async function sendAsAgentBot(
       files: await Promise.all(
         files.map(async (file) => ({ name: file.name, data: await bytesOf(file) })),
       ),
-    });
-    return true;
+    })) as { id: string };
+    return sent.id;
   } catch (error) {
     console.error(`[discord] ส่งด้วยบัญชีของ ${agentId} ไม่สำเร็จ:`, error);
-    return false;
+    return undefined;
   }
 }
 
@@ -123,9 +148,11 @@ export async function setupAgentBots(): Promise<void> {
 
     try {
       const me = (await rest.get(Routes.user())) as {
+        id: string;
         username: string;
         avatar: string | null;
       };
+      rememberBotUser(me.id, agent.id);
       const patch: Record<string, unknown> = {};
       if (me.username !== agent.name) patch.username = agent.name;
       if (!me.avatar) {
@@ -180,13 +207,14 @@ async function restOfPlace(
   return agentBot(agentId);
 }
 
-/** จุดสามจุด "กำลังพิมพ์…" ในนามเจ้าของห้อง */
+/** จุดสามจุด "กำลังพิมพ์…" ในนามเจ้าของห้อง — หรือในนามตัวที่ถูก @ ถ้าระบุมา */
 export async function typingAs(
   channelId: string,
   parentId: string | null,
+  agentId?: string,
 ): Promise<boolean> {
   try {
-    const rest = await restOfPlace(channelId, parentId);
+    const rest = agentId ? agentBot(agentId) : await restOfPlace(channelId, parentId);
     if (!rest) return false;
     await rest.post(Routes.channelTyping(channelId));
     return true;
@@ -196,15 +224,22 @@ export async function typingAs(
   }
 }
 
-/** ติดอีโมจิรับงานในนามเจ้าของห้อง */
+/**
+ * ติดอีโมจิรับงานในนามเจ้าของห้อง — หรือในนามตัวที่ถูกเรียก ถ้าระบุ agentId มา
+ *
+ * @กุ้บกิ้บ ในห้องของโฟ้ดโฟ้ดแล้วโฟ้ดโฟ้ดเป็นคนติด ⏳ คือบอกผิดว่าใครรับงาน
+ */
 export async function reactAs(
   channelId: string,
   parentId: string | null,
   messageId: string,
   emoji: string,
+  agentId?: string,
 ): Promise<boolean> {
   try {
-    const rest = await restOfPlace(channelId, parentId);
+    const rest = agentId
+      ? agentBot(agentId)
+      : await restOfPlace(channelId, parentId);
     if (!rest) return false;
     await rest.put(
       Routes.channelMessageOwnReaction(channelId, messageId, encodeURIComponent(emoji)),
@@ -223,6 +258,7 @@ const cache = new Map<string, Webhook>();
 export function clearWebhookCache(): void {
   cache.clear();
   restCache.clear();
+  botUsers.clear();
 }
 
 export interface AgentVoice {

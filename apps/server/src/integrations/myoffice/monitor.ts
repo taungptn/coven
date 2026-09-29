@@ -7,7 +7,7 @@ import {
   recordDocuments,
   recordSystemMessage,
 } from "../../db/repo.js";
-import { resolveAgentForChannel } from "../../db/routes.js";
+import { noticeChannel, resolveAgentForChannel } from "../../db/routes.js";
 import { buildDocumentSummary } from "./format.js";
 import { notifyAlert, notifyNewDocuments } from "../../discord/notify.js";
 import { createMyOfficeClient } from "./client.js";
@@ -105,28 +105,30 @@ export async function checkMyOffice(): Promise<CheckResult[]> {
   const pending = await listPendingDocuments();
   if (pending.length > 0) {
     // โพสต์ข้อความดิบ (ไม่เรียกโมเดล จึงไม่มีค่าใช้จ่ายและไม่มีทางพิมพ์ผิด)
-    const threadId = await notifyNewDocuments(pending);
+    const notices = await notifyNewDocuments(pending);
 
-    // ทำเครื่องหมายเฉพาะเมื่อส่งถึงจริง มิฉะนั้นปล่อยค้างไว้ให้รอบหน้าลองใหม่
-    if (threadId) {
-      await markDocumentsNotified(pending.map((doc) => doc.id));
+    // ทำเครื่องหมายเฉพาะฉบับที่ส่งถึงจริง ที่เหลือปล่อยค้างไว้ให้รอบหน้าลองใหม่
+    await markDocumentsNotified(notices.map((notice) => notice.docId));
 
-      // บันทึกไว้เป็น context ของ thread นั้น เพื่อให้ถามต่อกับโฟ้ดโฟ้ดได้
-      // ผูกกับ thread จึงไม่ปนกับบทสนทนาอื่นและไม่สะสมข้ามการแจ้งเตือน
-      if (threadId !== "sent") {
-        // เจ้าของ thread คือเอเจ้นท์ที่รับงานจากห้องเฝ้าดู ตามตารางเส้นทาง
-        // ต้องเป็นตัวเดียวกับที่จะตอบคำถามต่อใน thread นี้ ไม่งั้นบันทึกนี้
-        // จะไม่ถูก replay กลับเข้าไปเลย (ประวัติกรองด้วย agentId)
-        const owner = await resolveAgentForChannel(
-          config.discord.channels.webMonitor,
-        );
-        await recordSystemMessage({
-          sourceRef: threadId,
-          agentId: owner,
-          input: "[ระบบแจ้งอัตโนมัติ] พบหนังสือใหม่ใน MyOffice",
-          result: buildDocumentSummary(pending),
-        }).catch(() => undefined);
-      }
+    /*
+     * บันทึกสรุปของ **ฉบับนั้นฉบับเดียว** เป็นบริบทของเธรดนั้น เพื่อให้ถามต่อได้
+     *
+     * ผูกกับเธรดจึงไม่ปนกับเรื่องอื่น — และเธรดเป็นของฉบับเดียวแล้ว ถ้าใส่สรุปทั้งรอบ
+     * เอเจ้นท์จะเห็นหนังสือฉบับอื่นปนมาแล้วเดาผิดว่ากำลังคุยเรื่องไหน
+     *
+     * เจ้าของบันทึกคือเอเจ้นท์ที่รับงานจากห้องแจ้งหนังสือ ตัวอื่นที่ถูก @ เข้ามาในเธรด
+     * ก็ยังเห็น เพราะประวัติของเพื่อนร่วมทีมในเธรดเดียวกันถูกแนบให้ด้วย (runtime.ts)
+     */
+    const owner = await resolveAgentForChannel(await noticeChannel());
+    for (const notice of notices) {
+      const doc = pending.find((row) => row.id === notice.docId);
+      if (!notice.threadId || !doc) continue;
+      await recordSystemMessage({
+        sourceRef: notice.threadId,
+        agentId: owner,
+        input: "[ระบบแจ้งอัตโนมัติ] พบหนังสือใหม่ใน MyOffice",
+        result: buildDocumentSummary([doc]),
+      }).catch(() => undefined);
     }
   }
 

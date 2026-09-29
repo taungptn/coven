@@ -7,12 +7,14 @@ import {
 import { getAgent } from "../agents/registry.js";
 import { config } from "../config.js";
 import { getTask } from "../db/repo.js";
+import { noticeChannel } from "../db/routes.js";
 import type { MonitoredDocumentRow, TaskRow } from "../db/schema.js";
 import { listOutputFiles } from "../storage/files.js";
 import { fetchSendableChannel } from "./bot.js";
 import {
   agentBot as agentBotFor,
   agentVoice,
+  botUserOf,
   sendAsAgentBot,
   type SendFile,
 } from "./voices.js";
@@ -73,7 +75,7 @@ async function sendResult(
   filenameBase: string,
   outputs: SendFile[] = [],
   replyToId?: string | null,
-): Promise<void> {
+): Promise<string | undefined> {
   /*
    * มีบัญชีของตัวเองก็ใช้เลย ไม่ต้องดูว่าเป็นเจ้าของห้องไหม
    *
@@ -96,8 +98,9 @@ async function sendResult(
     ...outputs,
   ];
 
-  if (ownBot && (await sendAsAgentBot(agentId, channelId, content, files, replyToId))) {
-    return;
+  if (ownBot) {
+    const sentId = await sendAsAgentBot(agentId, channelId, content, files, replyToId);
+    if (sentId) return sentId;
   }
 
   const attachments = files.map((file) =>
@@ -105,22 +108,76 @@ async function sendResult(
   );
 
   if (voice) {
-    await voice.webhook.send({
+    const sent = await voice.webhook.send({
       content,
       username: voice.username,
       ...(attachments.length > 0 ? { files: attachments } : {}),
       ...(voice.threadId ? { threadId: voice.threadId } : {}),
     });
-    return;
+    return sent.id;
   }
 
   const channel = await fetchSendableChannel(channelId);
-  if (!channel) return;
-  await channel.send({
+  if (!channel) return undefined;
+  const sent = await channel.send({
     content,
     ...(attachments.length > 0 ? { files: attachments } : {}),
     ...replyTo(replyToId),
   });
+  return sent.id;
+}
+
+/**
+ * ให้เอเจ้นท์พูดในห้อง/เธรด — ใช้ทางส่งเดียวกับผลงานทุกอย่าง (บัญชีตัวเอง → webhook → ป้ายชื่อ)
+ *
+ * มีไว้ให้การทำงานร่วมกันขึ้นมาให้เห็น: บรีฟตอนส่งต่องาน คำถามกับคำตอบตอนปรึกษา
+ * ของพวกนี้เกิดอยู่แล้วทุกครั้ง แค่เคยเกิดในที่มืด — การโพสต์ไม่เรียกโมเดลเพิ่มเลย
+ *
+ * คืน id ของข้อความ เพื่อให้คำตอบของอีกฝ่ายมาเกาะใต้ข้อความนี้ได้เป็นสาย
+ * ล้มเหลวคืน undefined ไม่ throw — การแสดงให้เห็นพลาดได้ งานจริงต้องเดินต่อ
+ */
+export async function speakAs(args: {
+  channelId: string;
+  agentId: string;
+  content: string;
+  replyToId?: string | null;
+}): Promise<string | undefined> {
+  if (!config.discord.enabled) return undefined;
+  try {
+    return await sendResult(
+      args.channelId,
+      args.agentId,
+      args.content,
+      `${args.agentId}-${Date.now()}`,
+      [],
+      args.replyToId,
+    );
+  } catch (error) {
+    console.error(`[discord] ${args.agentId} พูดในห้อง ${args.channelId} ไม่สำเร็จ:`, error);
+    return undefined;
+  }
+}
+
+/**
+ * เรียกเพื่อนร่วมทีมในข้อความ — @จริงถ้ามีบัญชี (กดดูโปรไฟล์ได้ และ reply กลับหาถูกตัว)
+ * ไม่มีบัญชีก็ใช้ชื่อตัวหนา ซึ่งยังอ่านรู้เรื่องว่าส่งให้ใคร
+ */
+export function agentMention(agentId: string): string {
+  const userId = botUserOf(agentId);
+  return userId ? `<@${userId}>` : `**${getAgent(agentId)?.name ?? agentId}**`;
+}
+
+/**
+ * ตัดข้อความที่จะโชว์ให้เห็นการทำงานร่วมกัน
+ *
+ * บรีฟหรือคำตอบปรึกษาที่ยาวมากไม่ต้องโชว์ทั้งหมด ของเต็มอยู่บนกระดานงานแล้ว —
+ * ถ้าปล่อยยาวเกินลิมิต ทางส่งจะแนบเป็นไฟล์ .md ซึ่งรกห้องโดยไม่มีใครเปิดอ่าน
+ */
+export function clipForShow(text: string, limit = 1500): string {
+  const trimmed = text.trim();
+  return trimmed.length > limit
+    ? `${trimmed.slice(0, limit - 1)}…\n_(ฉบับเต็มอยู่บนกระดานงาน)_`
+    : trimmed;
 }
 
 export async function notifyTaskFinished(
@@ -225,68 +282,75 @@ const SOURCE_LABELS: Record<string, string> = {
   tkk3: "หนังสือเวียน",
 };
 
-/** แจ้งหนังสือใหม่ที่พบจาก MyOffice */
-export async function notifyNewDocuments(
-  docs: MonitoredDocumentRow[],
-): Promise<string | null> {
-  if (!config.discord.enabled || docs.length === 0) return null;
+/**
+ * แจ้งได้ไม่เกินเท่านี้ต่อรอบ ที่เหลือยังค้างเป็น "ยังไม่ได้แจ้ง" ให้รอบหน้าหยิบต่อ
+ *
+ * ฉบับละข้อความ + ฉบับละเธรด = สองคำขอต่อฉบับ หลังระบบล่มไปนานจะมีของค้างเป็นสิบ
+ * ยิงรวดเดียวชนลิมิตห้องละ ๕ ข้อความต่อ ๕ วินาที แล้วลำดับเธรดจะสลับกันไปหมด
+ */
+export const NOTICES_PER_ROUND = 10;
 
-  // ต้องเป็นห้องที่ handler รับข้อความ มิฉะนั้น thread ที่เปิดจะตอบต่อไม่ได้
-  // (#job-updates เป็นห้องแจ้งเตือนทางเดียว ใช้ไม่ได้กับการถามต่อ)
-  const channel =
-    (await fetchSendableChannel(config.discord.channels.webMonitor)) ??
-    (await fetchSendableChannel(config.discord.channels.fodfod));
-  if (!channel) return null;
-
-  const header =
-    docs.length === 1
-      ? "📬 มีหนังสือใหม่ใน MyOffice"
-      : `📬 มีหนังสือใหม่ใน MyOffice ${docs.length} ฉบับ`;
-
-  const lines = docs.map((doc) => {
-    const kind = SOURCE_LABELS[doc.source] ?? doc.source;
-    const from = doc.sender ? ` · จาก ${doc.sender}` : "";
-    const when = doc.sentAtText ? ` · ${doc.sentAtText}` : "";
-    const reg = doc.regNumber ? ` (${doc.regNumber})` : "";
-    return `**[${kind}]** ${doc.title}${reg}${from}${when}\n<${doc.detailUrl}>`;
-  });
-
-  // Discord จำกัด 2000 ตัวอักษรต่อข้อความ — ทยอยส่งเป็นก้อน
-  let first: Message | undefined;
-  let buffer = header;
-  for (const line of lines) {
-    if (buffer.length + line.length + 2 > DISCORD_MESSAGE_LIMIT) {
-      const sent = await channel.send(buffer);
-      first ??= sent;
-      buffer = "";
-    }
-    buffer += (buffer ? "\n\n" : "") + line;
-  }
-  if (buffer) {
-    const sent = await channel.send(buffer);
-    first ??= sent;
-  }
-
-  // เปิด thread ให้ข้อความแจ้งเตือน เพื่อให้ถามต่อกับโฟ้ดโฟ้ดได้
-  // โดยบทสนทนานั้นแยกขาดจาก thread อื่น ไม่ปนกัน
-  if (first && "startThread" in first) {
-    try {
-      const thread = await first.startThread({
-        name: threadName(docs),
-        autoArchiveDuration: ThreadAutoArchiveDuration.OneDay,
-      });
-      return thread.id;
-    } catch {
-      // เปิด thread ไม่ได้ (เช่นห้องไม่รองรับ) — ยังถือว่าแจ้งสำเร็จ
-    }
-  }
-  return first ? "sent" : null;
+/** ข้อความแจ้งหนังสือหนึ่งฉบับ — แยกเป็นฟังก์ชันล้วนให้เทสต์ได้โดยไม่แตะ Discord */
+export function formatDocumentNotice(doc: MonitoredDocumentRow): string {
+  const kind = SOURCE_LABELS[doc.source] ?? doc.source;
+  const from = doc.sender ? ` · จาก ${doc.sender}` : "";
+  const when = doc.sentAtText ? ` · ${doc.sentAtText}` : "";
+  const reg = doc.regNumber ? ` (${doc.regNumber})` : "";
+  const text = `📬 **[${kind}]** ${doc.title}${reg}${from}${when}\n<${doc.detailUrl}>`;
+  return text.length > DISCORD_MESSAGE_LIMIT
+    ? `${text.slice(0, DISCORD_MESSAGE_LIMIT - 1)}…`
+    : text;
 }
 
-function threadName(docs: MonitoredDocumentRow[]): string {
-  const base =
-    docs.length === 1 && docs[0]
-      ? `หนังสือใหม่: ${docs[0].title}`
-      : `หนังสือใหม่ ${docs.length} ฉบับ`;
+export function documentThreadName(doc: MonitoredDocumentRow): string {
+  const base = doc.title.trim() || "หนังสือใหม่";
   return base.length > 90 ? `${base.slice(0, 89)}…` : base;
+}
+
+export interface DocumentNotice {
+  docId: string;
+  /** เปิดเธรดไม่ได้ (เช่นห้องไม่รองรับ) = ยังถือว่าแจ้งสำเร็จ แค่ไม่มีที่ให้คุยต่อ */
+  threadId?: string;
+}
+
+/**
+ * แจ้งหนังสือใหม่ที่พบจาก MyOffice — **ฉบับละข้อความ ฉบับละเธรด**
+ *
+ * เดิมหนึ่งรอบตรวจ = หนึ่งข้อความหนึ่งเธรด รวมทุกฉบับที่เจอ ("หนังสือใหม่ ๓ ฉบับ")
+ * แต่คนตอบในเธรดเพื่อสั่งงาน **ทีละเรื่อง** — ฉบับละเธรดจึงสั่งงานแต่ละเรื่องแยกกันได้จริง
+ * เธรดของแต่ละฉบับเป็นกล่องของตัวเอง ปิดได้เมื่อเรื่องนั้นจบ ไม่ต้องรอเรื่องอื่นในรอบเดียวกัน
+ *
+ * คืนเฉพาะฉบับที่ส่งถึงจริง — ผู้เรียกทำเครื่องหมายเฉพาะฉบับพวกนั้น ที่เหลือแจ้งซ้ำรอบหน้า
+ */
+export async function notifyNewDocuments(
+  docs: MonitoredDocumentRow[],
+): Promise<DocumentNotice[]> {
+  if (!config.discord.enabled || docs.length === 0) return [];
+
+  // ต้องเป็นห้องที่ handler รับข้อความ มิฉะนั้นเธรดที่เปิดจะตอบต่อไม่ได้
+  const channel = await fetchSendableChannel(await noticeChannel());
+  if (!channel) return [];
+
+  const sent: DocumentNotice[] = [];
+  for (const doc of docs.slice(0, NOTICES_PER_ROUND)) {
+    let message: Message;
+    try {
+      message = await channel.send(formatDocumentNotice(doc));
+    } catch (error) {
+      // ส่งฉบับนี้ไม่ได้ = ฉบับถัดไปก็คงไม่ได้ หยุดรอบนี้ไว้ ที่เหลือยังค้างให้รอบหน้า
+      console.error("[discord] แจ้งหนังสือใหม่ไม่สำเร็จ:", error);
+      break;
+    }
+
+    try {
+      const thread = await message.startThread({
+        name: documentThreadName(doc),
+        autoArchiveDuration: ThreadAutoArchiveDuration.OneDay,
+      });
+      sent.push({ docId: doc.id, threadId: thread.id });
+    } catch {
+      sent.push({ docId: doc.id });
+    }
+  }
+  return sent;
 }

@@ -2853,12 +2853,14 @@ async function showAgents() {
             : "")
         + "</div></div></button>").join("")
     + "</div>"
-    + '<h3 style="margin:22px 0 6px">ห้อง Discord → เอเจ้นท์ที่รับงาน</h3>'
+    + '<h3 style="margin:22px 0 6px">ห้อง Discord → เจ้าของห้อง</h3>'
     + '<p class="muted" style="margin:0 0 10px">บอทฟังเฉพาะห้องที่อยู่ในตารางนี้'
     + " เพิ่มห้องแล้วมีผลทันที ไม่ต้องแก้ .env และไม่ต้องรีสตาร์ต<br>"
+    + "เจ้าของห้องรับงานเมื่อไม่ได้เรียกใคร — ในห้องไหนก็ตาม @ชื่อ หรือ reply ข้อความของตัวไหน"
+    + " ตัวนั้นรับงานข้อความนั้นเอง โดยห้องไม่เปลี่ยนเจ้าของ<br>"
     + "สร้างห้องใหม่ใน Discord แล้วรีเฟรชหน้านี้ ห้องจะโผล่ในช่องให้เลือกเอง</p>"
-    + '<table><thead><tr><th style="width:34%">ห้อง</th><th>เอเจ้นท์ที่รับงาน</th>'
-    + '<th style="width:120px"></th></tr></thead><tbody id="routeRows">'
+    + '<table><thead><tr><th style="width:30%">ห้อง</th><th>เจ้าของห้อง</th>'
+    + '<th>ใช้เป็น</th><th style="width:120px"></th></tr></thead><tbody id="routeRows">'
     + routing.routes.map((r) =>
         "<tr><td><div>" + esc(chanName(routing, r.channelId) || r.label || "(ไม่ได้ตั้งชื่อ)") + "</div>"
         + '<div class="muted">' + esc(r.channelId)
@@ -2869,6 +2871,15 @@ async function showAgents() {
         + routing.agents.filter((a) => !a.internalOnly).map((a) =>
             '<option value="' + esc(a.id) + '"' + (a.id === r.agentId ? " selected" : "")
             + ">" + esc(a.name) + "</option>").join("")
+        + "</select></td>"
+        /*
+         * ห้องแจ้งหนังสือ MyOffice เลือกที่นี่ได้ ไม่ต้องแก้ .env — มีได้ห้องเดียว
+         * เลือกห้องใหม่แล้วห้องเก่ากลับเป็นห้องคุยเอง (บังคับที่ db/routes.ts)
+         */
+        + '<td><select data-kind="' + esc(r.channelId) + '">'
+        + '<option value="chat"' + (r.kind === "notices" ? "" : " selected") + ">ห้องคุย</option>"
+        + '<option value="notices"' + (r.kind === "notices" ? " selected" : "")
+        + ">ห้องแจ้งหนังสือ MyOffice</option>"
         + "</select></td><td>"
         + (r.isDefault
             ? '<span class="muted">ค่าตั้งต้น</span>'
@@ -2913,6 +2924,20 @@ async function showAgents() {
       await api("/routes/" + encodeURIComponent(sel.dataset.route), {
         method: "PATCH",
         body: JSON.stringify({ agentId: sel.value, label: row ? row.label : null }),
+      });
+      showAgents();
+    };
+
+  for (const sel of document.querySelectorAll("[data-kind]"))
+    sel.onchange = async () => {
+      const row = routing.routes.find((r) => r.channelId === sel.dataset.kind);
+      await api("/routes/" + encodeURIComponent(sel.dataset.kind), {
+        method: "PATCH",
+        body: JSON.stringify({
+          agentId: row ? row.agentId : routing.agents[0].id,
+          label: row ? row.label : null,
+          kind: sel.value,
+        }),
       });
       showAgents();
     };

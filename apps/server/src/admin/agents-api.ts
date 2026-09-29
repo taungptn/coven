@@ -628,6 +628,8 @@ export async function registerAgentAdminApi(app: FastifyInstance): Promise<void>
         .object({
           agentId: z.string().min(1),
           label: z.string().max(100).nullable().optional(),
+          // ไม่ส่งมา = คงชนิดเดิม — เปลี่ยนเจ้าของห้องไม่ควรทำให้ห้องแจ้งหนังสือหายไปด้วย
+          kind: z.enum(["chat", "notices"]).optional(),
         })
         .safeParse(request.body ?? {});
       if (!parsed.success) {
@@ -640,6 +642,7 @@ export async function registerAgentAdminApi(app: FastifyInstance): Promise<void>
         request.params.channelId,
         parsed.data.agentId,
         parsed.data.label ?? null,
+        parsed.data.kind,
       );
       return reply.send({ ok: true });
     },

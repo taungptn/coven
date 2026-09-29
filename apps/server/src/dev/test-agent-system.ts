@@ -16,6 +16,7 @@ import { rm } from "node:fs/promises";
 import { eq } from "drizzle-orm";
 
 import { requireAgent } from "../agents/registry.js";
+import { buildMessages, splitHistory } from "../agents/runtime.js";
 import { currentPeriod, summarizeByStaff } from "../db/admin.js";
 import { closeDb, db } from "../db/client.js";
 import {
@@ -203,6 +204,54 @@ async function main(): Promise<void> {
     "ไม่กรองยังได้ของทุกตัวเหมือนเดิม (ไม่ได้เปลี่ยนพฤติกรรมผู้เรียกอื่น)",
     unfiltered.length === 2,
     `ได้ ${unfiltered.length} เทิร์น`,
+  );
+
+  /*
+   * ประวัติร่วมในเธรด — worker ส่งของทุกตัวมา แล้ว runtime แยกเอง
+   *
+   * หลักเดิมที่ต้องไม่หลุด: คำตอบของตัวอื่นห้ามไปอยู่ในบท assistant ของตัวเอง
+   * ที่เปลี่ยนคือของตัวอื่นไม่ถูกทิ้ง — กลายเป็นบริบทที่ติดป้ายว่าใครพูด
+   */
+  const asGubgib = { ...child, input: "แก้วันที่เป็น ๑๒ ต.ค." };
+  const turns = buildMessages(
+    asGubgib,
+    [],
+    [],
+    unfiltered,
+    undefined,
+    (id) => requireAgent(id).name,
+  );
+  const assistantText = turns
+    .filter((turn) => turn.role === "assistant")
+    .map((turn) => JSON.stringify(turn.content))
+    .join(" ");
+  const lastUser = JSON.stringify(turns.at(-1)?.content ?? "");
+  expect(
+    "ประวัติร่วม: บท assistant มีแต่คำพูดของตัวเอง",
+    assistantText.includes("ร่างของกุ้บกิ้บ") && !assistantText.includes("คำตอบของโฟ้ดโฟ้ด"),
+    assistantText.slice(0, 60),
+  );
+  expect(
+    "ประวัติร่วม: ของเพื่อนอยู่ในบริบทติดป้ายชื่อ ไม่ถูกทิ้ง",
+    lastUser.includes("คำตอบของโฟ้ดโฟ้ด") &&
+      lastUser.includes("โฟ้ดโฟ้ดตอบ") &&
+      lastUser.includes("ไม่ใช่ของคุณ"),
+    lastUser.slice(0, 80),
+  );
+  expect(
+    "ประวัติร่วม: โจทย์ของงานนี้อยู่ท้ายสุด ต่อจากบริบทของเพื่อน",
+    lastUser.indexOf("แก้วันที่เป็น") > lastUser.indexOf("คำตอบของโฟ้ดโฟ้ด"),
+    "ลำดับ: บริบทเพื่อน → โจทย์",
+  );
+
+  const { own, team } = splitHistory(
+    [{ input: "เก่า", result: "ไม่มีป้าย" }],
+    "gubgib",
+  );
+  expect(
+    "ประวัติที่ไม่มี agentId ถือเป็นของตัวเอง (สคริปต์เก่าส่งมาแบบนั้น)",
+    own.length === 1 && team.length === 0,
+    `own=${own.length} team=${team.length}`,
   );
 
   // ── ตารางเส้นทาง ห้อง → เอเจ้นท์ ────────────────────────────────

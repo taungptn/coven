@@ -117,12 +117,15 @@ const storageDir = isAbsolute(env.STORAGE_DIR)
   : resolve(PROJECT_ROOT, env.STORAGE_DIR);
 
 /**
- * Discord ทำงานได้ก็ต่อเมื่อมีครบทั้ง token, owner และห้องหลัก
- * ขาดอย่างใดอย่างหนึ่ง = ปิด bot ไปเลย ระบบส่วนอื่นยังเดินได้ปกติ
+ * Discord ทำงานเมื่อมี token กับ owner — ขาดอย่างใดอย่างหนึ่ง = ปิด bot ไปเลย
+ * ระบบส่วนอื่นยังเดินได้ปกติ
+ *
+ * **ไม่บังคับห้องหลัก (DISCORD_CHANNEL_FODFOD) แล้ว** ห้องทั้งหมดตั้งได้จาก /admin/agents
+ * (ตาราง agent_routes) — เดิมห้องนี้เป็นเงื่อนไขเปิดระบบ เจ้าของระบบลบห้องใน Discord
+ * ทิ้งหมดมาสองรอบแล้ว ถ้าลบบรรทัดนี้ออกจาก .env ตามไปด้วย Discord จะดับทั้งระบบ
+ * ทั้งห้องแจ้งเตือนและห้องค่าใช้จ่ายที่ยังอยู่ดี ๆ
  */
-const discordEnabled = Boolean(
-  env.DISCORD_BOT_TOKEN && env.DISCORD_OWNER_ID && env.DISCORD_CHANNEL_FODFOD,
-);
+const discordEnabled = Boolean(env.DISCORD_BOT_TOKEN && env.DISCORD_OWNER_ID);
 
 /**
  * ที่วางไฟล์บน Drive — ตั้งค่าเดียวก็พอ

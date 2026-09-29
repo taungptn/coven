@@ -391,10 +391,12 @@ export async function recordUsage(args: RecordUsageArgs): Promise<void> {
  * บทสนทนาก่อนหน้าใน thread เดียวกัน (Discord) — เอาเฉพาะที่ทำสำเร็จแล้ว
  * ใช้ต่อ context ให้ agent จำเรื่องที่คุยค้างไว้ได้
  *
- * **กรองด้วย agentId ด้วยเสมอ** — ใน thread เดียวกันมีหลายตัวทำงานได้
- * (โฟ้ดโฟ้ดรับเรื่อง กุ้บกิ้บร่างเอกสาร) ถ้าไม่กรอง ประวัติที่ replay เข้าไป
- * จะมีคำพูดของตัวอื่นปนมาในนามของตัวเอง กลายเป็นจำสิ่งที่ตัวเองไม่เคยพูด
- * ของที่ตั้งใจให้เห็นร่วมกันมีที่ของมันอยู่แล้วคือกระดานงาน
+ * คืนของ **ทุกตัว** ในที่นั้นพร้อม agentId — ใน thread เดียวกันมีหลายตัวทำงานได้
+ * (โฟ้ดโฟ้ดรับเรื่อง กุ้บกิ้บร่างเอกสาร) ผู้เรียกต้องแยกเองว่าตาไหนเป็นของใคร
+ * เพราะของตัวอื่นห้าม replay เป็นคำพูดของตัวเอง (ดู splitHistory ใน agents/runtime.ts)
+ *
+ * เคยกรองด้วย agentId ตั้งแต่ชั้นนี้ ซึ่งกันการปนได้แต่ทำให้ทุกตัวไม่เห็นกันเลย —
+ * พารามิเตอร์ agentId ยังอยู่สำหรับผู้เรียกที่ต้องการของตัวเดียวจริง ๆ
  */
 /** ค่าเริ่มต้นของ "จำย้อนหลังกี่ตาสนทนา" — แก้รายตัวได้ที่ historyLimit ในหน้าจัดการ */
 export const DEFAULT_HISTORY_TURNS = 10;
@@ -404,9 +406,9 @@ export async function getConversationHistory(
   excludeTaskId: string,
   limit = DEFAULT_HISTORY_TURNS,
   agentId?: string,
-): Promise<Array<{ input: string; result: string }>> {
+): Promise<Array<{ agentId: string; input: string; result: string }>> {
   const rows = await db
-    .select({ input: tasks.input, result: tasks.result })
+    .select({ agentId: tasks.agentId, input: tasks.input, result: tasks.result })
     .from(tasks)
     .where(
       and(
@@ -421,7 +423,11 @@ export async function getConversationHistory(
 
   return rows
     .filter((row) => row.result !== null)
-    .map((row) => ({ input: row.input, result: row.result as string }))
+    .map((row) => ({
+      agentId: row.agentId,
+      input: row.input,
+      result: row.result as string,
+    }))
     .reverse();
 }
 

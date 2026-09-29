@@ -34,6 +34,34 @@ export function getBaseAgent(id: string): AgentDefinition | undefined {
   return AGENTS.find((agent) => agent.id === id);
 }
 
+/**
+ * หาเอเจ้นท์จากคำที่ผู้ใช้พิมพ์ — ชื่อไทย · ชื่ออังกฤษ · id (ไม่สนตัวพิมพ์เล็กใหญ่)
+ *
+ * คืนทุกตัวรวมตัวที่ผูกกับช่องทางเดียวด้วย ผู้เรียกที่ต้องปฏิเสธตัวพวกนั้นจะได้บอกเหตุผลถูก
+ * ("น้องมุดสังรับงานทาง LINE เท่านั้น") แทนที่จะเงียบไปเหมือนพิมพ์ชื่อผิด
+ */
+export function matchAgentName(word: string): AgentDefinition | undefined {
+  const key = word.trim().replace(/^@/, "").toLowerCase();
+  if (key.length === 0) return undefined;
+  return listAgents().find(
+    (agent) =>
+      agent.id.toLowerCase() === key ||
+      agent.name.toLowerCase() === key ||
+      (agent.nameEn ?? "").toLowerCase() === key,
+  );
+}
+
+/**
+ * เหมือน matchAgentName แต่ตัดตัวที่ผูกกับช่องทางเดียวออก (น้องมุดสังอยู่กับ LINE)
+ *
+ * ไม่ตรงใครก็คืน undefined ให้ผู้เรียกใช้คำนั้นตามเดิม ดีกว่าเดาว่าน่าจะหมายถึงใคร
+ * แล้วส่งงานให้คนที่ผู้ใช้ไม่ได้เรียก
+ */
+export function agentByName(word: string): string | undefined {
+  const agent = matchAgentName(word);
+  return agent && !agent.internalOnly ? agent.id : undefined;
+}
+
 export function requireAgent(id: string): AgentDefinition {
   const agent = getAgent(id);
   if (!agent) {

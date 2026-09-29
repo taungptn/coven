@@ -1,5 +1,11 @@
-import type { Message } from "discord.js";
+import { MessageReferenceType, type Message } from "discord.js";
 
+import {
+  DEFAULT_AGENT_ID,
+  getAgent,
+  listAgents,
+  matchAgentName,
+} from "../agents/registry.js";
 import { config } from "../config.js";
 import { ensureProject } from "../db/projects.js";
 import { addTaskEvent, createTask } from "../db/repo.js";
@@ -12,7 +18,14 @@ import { enqueueTask } from "../queue/index.js";
 import { handleAdminCommand } from "./admin-commands.js";
 import { storeAttachments } from "./attachments.js";
 import { collectMessage, setBurstHandler } from "./inbox.js";
-import { reactAs } from "./voices.js";
+import {
+  agentFromLabel,
+  humanizeMentions,
+  mentionedUserIds,
+  resolveAddressee,
+  type Addressee,
+} from "./addressing.js";
+import { agentForUser, reactAs } from "./voices.js";
 
 const DEFAULT_PROMPT_WITH_FILES = "ช่วยดูไฟล์ที่แนบมาให้หน่อย";
 
@@ -90,6 +103,49 @@ function forwardedAttachments(row: Message) {
   ]);
 }
 
+/**
+ * ข้อความที่ถูก reply เป็นของเอเจ้นท์ตัวไหน
+ *
+ * บัญชีของตัวเอง → จาก user id · webhook → จากชื่อผู้ส่ง · บอทหลัก → จากป้ายชื่อนำหน้า
+ * (บอทหลักพูดแทนตัวที่ยังไม่มีบัญชี) ถ้าไม่มีป้ายก็คือโฟ้ดโฟ้ดเอง
+ * ข้อความของคน (รวมของตัวเอง) = ไม่ได้เรียกใคร
+ */
+async function repliedAgent(row: Message): Promise<string | undefined> {
+  // แชร์ต่อ (forward) ก็มี reference เหมือนกัน แต่ไม่ใช่การตอบใคร
+  if (!row.reference?.messageId || row.reference.type !== MessageReferenceType.Default) {
+    return undefined;
+  }
+  try {
+    const ref = await row.fetchReference();
+    if (ref.webhookId) return matchAgentName(ref.author.username)?.id;
+    const owner = agentForUser(ref.author.id);
+    if (owner === DEFAULT_AGENT_ID) return agentFromLabel(ref.content) ?? owner;
+    return owner;
+  } catch {
+    // ข้อความต้นทางถูกลบไปแล้ว — ถือว่าไม่ได้เรียกใคร ปล่อยไปตามเส้นทางปกติ
+    return undefined;
+  }
+}
+
+/** ชุดข้อความนี้เรียกใคร — ข้อความแรกที่มีสัญญาณชนะ (ดูกฎที่ discord/addressing.ts) */
+async function addresseeOf(messages: Message[]): Promise<Addressee | undefined> {
+  for (const row of messages) {
+    // ดูเฉพาะเนื้อของตัวเอง ไม่ดูข้อความที่แชร์ต่อมา — @ในนั้นเป็นของคนอื่น ไม่ใช่การเรียก
+    const mentionsAgent = mentionedUserIds(row.content).some((id) => agentForUser(id));
+    const hit = resolveAddressee(
+      {
+        content: row.content,
+        // มี @เอเจ้นท์อยู่แล้วไม่ต้องไปดึงข้อความที่ถูก reply — ประหยัดคำขอหนึ่งครั้ง
+        repliedAgentId: mentionsAgent ? undefined : await repliedAgent(row),
+      },
+      agentForUser,
+      getAgent,
+    );
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
 /** งานหนึ่งใบต่อหนึ่งชุดข้อความ — เรียกจาก inbox.ts เมื่อผู้ใช้พิมพ์จบแล้ว */
 async function startTaskFromBurst(messages: Message[]): Promise<void> {
   const first = messages[0];
@@ -133,7 +189,9 @@ async function startTaskFromBurst(messages: Message[]): Promise<void> {
 
   // ทุกข้อความในชุดต่อกันเป็นโจทย์เดียว ไฟล์จากทุกข้อความรวมเป็นกองเดียว
   const input = messages
-    .map((row) => messageText(row))
+    .map((row) =>
+      humanizeMentions(messageText(row), agentForUser, (id) => getAgent(id)?.name),
+    )
     .filter((text) => text.length > 0)
     .join("\n");
   const attachments = messages.flatMap((row) => [
@@ -142,7 +200,30 @@ async function startTaskFromBurst(messages: Message[]): Promise<void> {
   ]);
   if (input.length === 0 && attachments.length === 0) return;
 
-  const agentId = threadAgentId ?? (await resolveAgentForChannel(routeChannelId));
+  /*
+   * ใครรับงาน: ตัวที่ถูกเรียก (@ · reply · `@ชื่อ`) → เส้นทางของเธรด → เส้นทางของห้อง
+   *
+   * การเรียกมีผลกับชุดข้อความนี้ชุดเดียว ไม่เปลี่ยนเจ้าของห้องหรือเธรด — ข้อความถัดไป
+   * ที่ไม่ได้เรียกใครก็กลับไปหาเจ้าของที่ตรงนั้นเหมือนเดิม (เหตุผลอยู่ที่ discord/addressing.ts)
+   */
+  const addressee = await addresseeOf(messages);
+  if (addressee?.kind === "refused") {
+    const names = listAgents()
+      .filter((agent) => !agent.internalOnly)
+      .map((agent) => agent.name)
+      .join(" · ");
+    await first
+      .reply(
+        `${addressee.agent.name}รับงานทาง LINE เท่านั้นครับ — ใน Discord เรียกได้: ${names}`,
+      )
+      .catch(() => undefined);
+    return;
+  }
+
+  const agentId =
+    addressee?.agentId ??
+    threadAgentId ??
+    (await resolveAgentForChannel(routeChannelId));
 
   const task = await createTask({
     source: "discord",
@@ -157,6 +238,8 @@ async function startTaskFromBurst(messages: Message[]): Promise<void> {
     channelId: channel.id,
     threadId: sourceRef,
     agentId,
+    // ถูกเรียกด้วย @/reply ไหม — วันที่งานไปผิดตัว คำถามแรกคือระบบเห็นว่าเรียกใคร
+    addressed: addressee?.agentId ?? null,
     messageCount: messages.length,
   });
 
@@ -166,7 +249,8 @@ async function startTaskFromBurst(messages: Message[]): Promise<void> {
   // อีโมจิรับงานก็ควรเป็นของเจ้าของห้อง ด้วยเหตุผลเดียวกับจุดสามจุด
   // routeChannelId คือห้องแม่เมื่ออยู่ในเธรด และเป็นห้องตัวเองเมื่ออยู่ในห้อง
   // ซึ่งตรงกับที่ restOfPlace ต้องการพอดีทั้งสองกรณี
-  if (!(await reactAs(channel.id, routeChannelId, first.id, "⏳"))) {
+  // ถูกเรียกมาเฉพาะ = ตัวนั้นติด ⏳ เอง ไม่ใช่เจ้าของห้อง
+  if (!(await reactAs(channel.id, routeChannelId, first.id, "⏳", addressee?.agentId))) {
     await first.react("⏳").catch(() => undefined);
   }
 }

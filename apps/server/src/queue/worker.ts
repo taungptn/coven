@@ -52,8 +52,8 @@ async function processTask(taskId: string): Promise<void> {
           task.sourceRef,
           task.id,
           historyLimit,
-          // ประวัติของตัวเองเท่านั้น — ใน thread เดียวกันมีหลายตัวทำงานได้
-          task.agentId,
+          // ไม่กรองด้วย agentId แล้ว — ของเพื่อนร่วมทีมในที่เดียวกันถูกแยกไปเป็นบริบท
+          // ติดป้ายชื่อที่ runtime.ts (splitHistory) ไม่ได้ถูก replay เป็นคำพูดของตัวเอง
         )
       : [];
 

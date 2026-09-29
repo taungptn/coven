@@ -6,12 +6,17 @@ import {
   type SendableChannels,
 } from "discord.js";
 
+import { DEFAULT_AGENT_ID } from "../agents/registry.js";
 import { config } from "../config.js";
 import { handleDiscordMessage } from "./handlers.js";
 import { closeProject, getProject } from "../db/projects.js";
 import { resetRoute } from "../db/routes.js";
 import { clearBursts, extendForTyping } from "./inbox.js";
-import { clearWebhookCache, setupAgentBots } from "./voices.js";
+import {
+  clearWebhookCache,
+  rememberBotUser,
+  setupAgentBots,
+} from "./voices.js";
 
 let client: Client | undefined;
 
@@ -22,7 +27,7 @@ export function getDiscordClient(): Client | undefined {
 export async function startDiscordBot(): Promise<void> {
   if (!config.discord.enabled || !config.discord.token) {
     console.log(
-      "[discord] ข้ามการเริ่ม bot (ยังไม่ได้ตั้ง DISCORD_BOT_TOKEN / OWNER_ID / CHANNEL_FODFOD)",
+      "[discord] ข้ามการเริ่ม bot (ยังไม่ได้ตั้ง DISCORD_BOT_TOKEN / DISCORD_OWNER_ID)",
     );
     return;
   }
@@ -40,6 +45,8 @@ export async function startDiscordBot(): Promise<void> {
 
   instance.once(Events.ClientReady, (ready) => {
     console.log(`[discord] ล็อกอินเป็น ${ready.user.tag}`);
+    // บัญชีหลักคือโฟ้ดโฟ้ด — @บอทหลักหรือ reply ข้อความของมันจึงแปลว่าเรียกโฟ้ดโฟ้ด
+    rememberBotUser(ready.user.id, DEFAULT_AGENT_ID);
   });
 
   instance.on(Events.MessageCreate, (message) => {
