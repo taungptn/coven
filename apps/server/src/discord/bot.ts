@@ -3,6 +3,7 @@ import {
   Events,
   GatewayIntentBits,
   Partials,
+  ThreadAutoArchiveDuration,
   type SendableChannels,
 } from "discord.js";
 
@@ -160,4 +161,37 @@ export async function fetchSendableChannel(
     console.error(`[discord] เปิดห้อง ${channelId} ไม่ได้:`, error);
   }
   return undefined;
+}
+
+/**
+ * เปิดเธรดจากข้อความในห้อง — คืน id ของเธรด
+ *
+ * คืน undefined เมื่อข้อความอยู่ในเธรดอยู่แล้ว (เธรดซ้อนเธรดไม่ได้ และก็ไม่ต้อง)
+ * หรือเปิดไม่ได้ เช่นบอทไม่มีสิทธิ์ Create Public Threads — ผู้เรียกต้องทำงานต่อ
+ * ในที่เดิมได้เสมอ ห้ามให้งานหายเพราะเปิดเธรดไม่สำเร็จ
+ */
+export async function startThreadFromMessage(
+  channelId: string,
+  messageId: string,
+  name: string,
+): Promise<string | undefined> {
+  const active = getDiscordClient();
+  if (!active) return undefined;
+
+  try {
+    const channel = await active.channels.fetch(channelId);
+    if (!channel?.isTextBased() || channel.isThread() || channel.isDMBased()) {
+      return undefined;
+    }
+    const message = await channel.messages.fetch(messageId);
+    const thread = await message.startThread({
+      name,
+      // เท่ากับเธรดที่ `/มอบ` เปิด — งานชิ้นเดียวกัน อายุเท่ากัน
+      autoArchiveDuration: ThreadAutoArchiveDuration.OneDay,
+    });
+    return thread.id;
+  } catch (error) {
+    console.error(`[discord] เปิดเธรดจากข้อความ ${messageId} ไม่ได้:`, error);
+    return undefined;
+  }
 }

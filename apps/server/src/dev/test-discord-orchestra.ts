@@ -27,6 +27,7 @@ import {
   documentThreadName,
   formatDocumentNotice,
   NOTICES_PER_ROUND,
+  workThreadName,
 } from "../discord/notify.js";
 import { clearWebhookCache, rememberBotUser } from "../discord/voices.js";
 
@@ -136,6 +137,23 @@ async function main(): Promise<void> {
     agentMention("gubgib"),
   );
   clearWebhookCache();
+
+  expect(
+    "ชื่อเธรดงาน = ชื่อขั้นถ้ามี",
+    workThreadName("ร่างคำสั่งไปราชการ", "บรีฟยาว ๆ\nบรรทัดสอง") === "ร่างคำสั่งไปราชการ",
+    workThreadName("ร่างคำสั่งไปราชการ", "บรีฟ"),
+  );
+  expect(
+    "ไม่มีชื่อขั้น → บรรทัดแรกของบรีฟ ไม่ใช่ชื่อซ้ำ ๆ ทุกเธรด",
+    workThreadName(undefined, "คำสั่งไปราชการ ครูศุภิสิทธิ์\nรายละเอียดในไฟล์แนบ") ===
+      "คำสั่งไปราชการ ครูศุภิสิทธิ์",
+    workThreadName(undefined, "คำสั่งไปราชการ ครูศุภิสิทธิ์\nรายละเอียดในไฟล์แนบ"),
+  );
+  expect(
+    "ชื่อเธรดงานไม่เกิน ๙๐ ตัว",
+    workThreadName(undefined, "ย".repeat(300)).length === 90,
+    `${workThreadName(undefined, "ย".repeat(300)).length}`,
+  );
 
   const long = "ก".repeat(3000);
   const clipped = clipForShow(long);

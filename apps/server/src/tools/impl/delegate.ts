@@ -5,7 +5,15 @@ import { z } from "zod";
 import { listAgents } from "../../agents/registry.js";
 import { addTaskEvent, copyTaskFiles, createTask } from "../../db/repo.js";
 import { addBoardNote } from "../../db/work.js";
-import { agentMention, clipForShow, speakAs } from "../../discord/notify.js";
+import { ensureProject } from "../../db/projects.js";
+import { setRoute } from "../../db/routes.js";
+import { startThreadFromMessage } from "../../discord/bot.js";
+import {
+  agentMention,
+  clipForShow,
+  speakAs,
+  workThreadName,
+} from "../../discord/notify.js";
 import { enqueueTask } from "../../queue/index.js";
 import type { ToolContext } from "../types.js";
 
@@ -82,10 +90,34 @@ export function makeDelegate(ctx: ToolContext) {
             })
           : undefined;
 
+      /*
+       * สั่งจากห้อง = เปิดเธรดจากบรีฟ แล้วให้ผู้เชี่ยวชาญทำงานในเธรดนั้น
+       *
+       * ถ้าทำในห้องเลย บรีฟ ร่าง และการแก้หลายรอบของงานเอกสารชิ้นหนึ่งจะกองอยู่ในห้องหลัก
+       * ปนกับเรื่องอื่น — งานหนึ่งชิ้นตรงกับเธรดพอดี (เหตุผลเดียวกับ `/มอบ`)
+       * ห้องหลักเหลือแค่บรีฟบรรทัดเดียวที่เป็นหัวเธรด
+       *
+       * เธรดเป็นของผู้เชี่ยวชาญ (ตั้งเส้นทางให้) พิมพ์แก้ต่อในเธรดโดยไม่ต้อง @ ก็ถึงตัวที่ทำงาน
+       * และเป็นกล่องโปรเจกต์ของงานชิ้นนั้น ปิดด้วย `/ปิด` ได้
+       *
+       * สั่งจากในเธรดอยู่แล้ว (เช่นเธรดหนังสือ MyOffice) ทำต่อในเธรดนั้น ไม่เปิดซ้อน
+       * เปิดไม่ได้ (สิทธิ์ไม่พอ) ก็ทำในที่เดิมแบบเกาะใต้บรีฟ — งานต้องไม่หาย
+       */
+      const threadName = workThreadName(input.stage, input.brief);
+      const workThread =
+        ctx.task.sourceRef && handoffId
+          ? await startThreadFromMessage(ctx.task.sourceRef, handoffId, threadName)
+          : undefined;
+      if (workThread) {
+        await ensureProject(workThread, threadName);
+        await setRoute(workThread, target.id, threadName);
+      }
+
       const child = await createTask({
         source: ctx.task.source as TaskSource,
-        sourceRef: ctx.task.sourceRef,
-        sourceMessageId: handoffId ?? ctx.task.sourceMessageId,
+        sourceRef: workThread ?? ctx.task.sourceRef,
+        // ในเธรดใหม่ไม่มีอะไรให้ตอบใต้ — หัวเธรด (บรีฟ) อยู่ในห้องแม่ คนละช่องกับเธรด
+        sourceMessageId: workThread ? null : (handoffId ?? ctx.task.sourceMessageId),
         parentTaskId: ctx.task.id,
         agentId: target.id,
         input: input.brief,
@@ -117,9 +149,12 @@ export function makeDelegate(ctx: ToolContext) {
 
       const fileNote = copied > 0 ? ` พร้อมไฟล์แนบ ${copied} ไฟล์` : "";
       // บรีฟขึ้นให้เห็นแล้ว — ถ้ายังสั่งให้ "บอกว่ากำลังดำเนินการ" จะได้ข้อความซ้ำความกันสองอัน
-      const shown = handoffId
-        ? "บรีฟขึ้นให้ผู้ใช้เห็นในห้องแล้ว ไม่ต้องเล่าซ้ำ ตอบสั้นที่สุด บอกเฉพาะข้อมูลที่ยังขาด (ถ้ามี) "
-        : "ตอบผู้ใช้สั้น ๆ ว่ากำลังดำเนินการให้ ";
+      const shown = workThread
+        ? `เปิดเธรด "${threadName}" ให้ ${target.name} แล้ว งานและการแก้ต่อจะอยู่ในเธรดนั้น ` +
+          "บรีฟขึ้นให้ผู้ใช้เห็นแล้ว ไม่ต้องเล่าซ้ำ ตอบสั้นที่สุด บอกเฉพาะข้อมูลที่ยังขาด (ถ้ามี) "
+        : handoffId
+          ? "บรีฟขึ้นให้ผู้ใช้เห็นในห้องแล้ว ไม่ต้องเล่าซ้ำ ตอบสั้นที่สุด บอกเฉพาะข้อมูลที่ยังขาด (ถ้ามี) "
+          : "ตอบผู้ใช้สั้น ๆ ว่ากำลังดำเนินการให้ ";
       return (
         `ส่งงานให้ ${target.name} แล้ว${fileNote} (งาน ${child.id.slice(0, 8)}) ` +
         `ผู้ใช้จะได้รับผลลัพธ์ที่ช่องทางเดิมเมื่อทำเสร็จ ` +
