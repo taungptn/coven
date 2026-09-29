@@ -41,7 +41,14 @@ import {
   todayIso,
   vpaIndicators,
 } from "../db/portfolio.js";
-import { enqueueTask } from "../queue/index.js";
+import { enqueueTask, scheduleMyOfficeCheck } from "../queue/index.js";
+import { config } from "../config.js";
+import { MyOfficeLoginError } from "../integrations/myoffice/client.js";
+import {
+  clearScoutPause,
+  runGuardedCheck,
+  scoutPause,
+} from "../integrations/myoffice/guard.js";
 import { storeAttachments } from "./attachments.js";
 import { agentBot, agentVoice } from "./voices.js";
 import {
@@ -144,6 +151,10 @@ export async function handleAdminCommand(
       await replyPortfolio(message, argument);
       return true;
 
+    case "/หนังสือ":
+      await replyMyOffice(message, argument);
+      return true;
+
     case "/ยกเลิก":
       await replyCancel(message, argument);
       return true;
@@ -170,6 +181,9 @@ export async function handleAdminCommand(
           "`/พอร์ต` — ล่าสุด ๑๐ รายการ · `/พอร์ต ตัวชี้วัด` — ครึ่งปีนี้ข้อไหนมีแล้ว ข้อไหนยังว่าง " +
           "(`/พอร์ต ตัวชี้วัด ปี` = ทั้งปีงบ)\n" +
           "`/พอร์ต ลบ <รหัส>` · `/พอร์ต คืน <รหัส>`\n\n" +
+          "**หนังสือ MyOffice**\n" +
+          "`/หนังสือ` ดูสถานะ · `/หนังสือ ตรวจ` เข้าไปดูทันทีหนึ่งรอบ · " +
+          "`/หนังสือ เปิด` เปิดกลับหลังระบบหยุดเองเพราะล็อกอินไม่ผ่าน\n\n" +
           "**งานค้าง**\n" +
           "`/งาน` — ดูว่าตอนนี้ค้างอะไรอยู่\n" +
           "`/ยกเลิก <รหัส>` · `/ยกเลิก ทั้งหมด` — หยุดงานที่ยังไม่จบ\n\n" +
@@ -475,6 +489,63 @@ async function replyHandOver(message: Message, argument: string): Promise<void> 
     `**${agent.name}** รับงานเธรดนี้ตั้งแต่นี้ไปครับ — พิมพ์สั่งได้เลย` +
       (voice || agentBot(agentId) ? " และจะตอบในชื่อกับรูปของตัวเอง" : "") +
       "\nอยากกลับไปเหมือนเดิมพิมพ์ `/คืน`",
+  );
+}
+
+/**
+ * คุมการเฝ้าดูหนังสือ MyOffice — ตอบด้วยโค้ด ไม่เรียกโมเดล
+ *
+ * มีไว้คู่กับเบรก (integrations/myoffice/guard.ts): ล็อกอินไม่ผ่านแล้วระบบหยุดเอง
+ * เจ้าของระบบต้องมีทางลองหนึ่งครั้งกับเปิดกลับได้เองจาก Discord ไม่ต้องไปแก้ฐานข้อมูล
+ * `ตรวจ` ล็อกอินได้แค่ครั้งเดียวต่อคำสั่ง — ไม่ผ่านก็หยุดอยู่อย่างนั้น ไม่วนลองต่อ
+ */
+async function replyMyOffice(message: Message, argument: string): Promise<void> {
+  const action = argument.trim();
+  const { enabled, checkCron } = config.myoffice;
+
+  if (action === "ตรวจ") {
+    await message.reply("กำลังเข้า MyOffice หนึ่งรอบครับ…");
+    try {
+      const results = await runGuardedCheck();
+      const lines = results.map((r) =>
+        r.seeded
+          ? `${r.label}: บันทึกครั้งแรก ${r.found} ฉบับ (ไม่แจ้ง)`
+          : `${r.label}: พบ ${r.found} · ใหม่ ${r.isNew}`,
+      );
+      await message.reply(`✅ เข้าได้ครับ\n${lines.join("\n")}`);
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      await message.reply(
+        error instanceof MyOfficeLoginError
+          ? `🔴 ล็อกอินไม่ผ่าน — หยุดตรวจอัตโนมัติไว้แล้ว กันบัญชีถูกบล็อกซ้ำ\n${text}`
+          : `⚠️ เข้าไม่สำเร็จ (ไม่ใช่เรื่องรหัสผ่าน ตารางยังเดินตามเดิม): ${text.slice(0, 300)}`,
+      );
+    }
+    return;
+  }
+
+  if (action === "เปิด") {
+    if (!enabled) {
+      await message.reply(
+        "การเฝ้าดูปิดอยู่ที่ `.env` (MYOFFICE_SCOUT_ENABLED=false) — ต้องเปิดที่นั่นก่อนครับ",
+      );
+      return;
+    }
+    await clearScoutPause();
+    await scheduleMyOfficeCheck(checkCron);
+    await message.reply(`เปิดการเฝ้าดูแล้วครับ ตรวจตามตาราง \`${checkCron}\` (เวลาไทย)`);
+    return;
+  }
+
+  const paused = enabled ? await scoutPause() : undefined;
+  await message.reply(
+    !enabled
+      ? "การเฝ้าดู MyOffice **ปิดอยู่** ที่ `.env` (MYOFFICE_SCOUT_ENABLED=false)"
+      : paused
+        ? `การเฝ้าดู MyOffice **หยุดอยู่** ตั้งแต่ ${paused.at} — ${paused.reason}\n` +
+          "ลองหนึ่งครั้งด้วย `/หนังสือ ตรวจ` ผ่านแล้วค่อย `/หนังสือ เปิด`"
+        : `การเฝ้าดู MyOffice **เปิดอยู่** ตรวจตามตาราง \`${checkCron}\` (เวลาไทย)\n` +
+          "`/หนังสือ ตรวจ` เข้าไปดูทันทีหนึ่งรอบ",
   );
 }
 

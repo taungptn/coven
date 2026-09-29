@@ -30,6 +30,9 @@ import {
   workThreadName,
 } from "../discord/notify.js";
 import { clearWebhookCache, rememberBotUser } from "../discord/voices.js";
+import { config } from "../config.js";
+import { MyOfficeLoginError } from "../integrations/myoffice/client.js";
+import { clearScoutPause, pauseScout, scoutPause } from "../integrations/myoffice/guard.js";
 
 const results: Array<{ name: string; ok: boolean; detail: string }> = [];
 const expect = (name: string, ok: boolean, detail: string): void => {
@@ -204,6 +207,35 @@ async function main(): Promise<void> {
     NOTICES_PER_ROUND > 0 && NOTICES_PER_ROUND <= 10,
     `${NOTICES_PER_ROUND} ฉบับ`,
   );
+
+  // ── เบรกของการเฝ้าดู MyOffice (ไม่แตะเว็บจริง) ──────────────────────
+  const pausedBefore = await scoutPause();
+  try {
+    await pauseScout("ทดสอบเบรก");
+    const paused = await scoutPause();
+    expect(
+      "ล็อกอินไม่ผ่านแล้วเบรกค้างอยู่ในฐานข้อมูล (รีสตาร์ตแล้วยังหยุด)",
+      paused?.reason === "ทดสอบเบรก" && Boolean(paused.at),
+      paused ? `${paused.at} · ${paused.reason}` : "ไม่มีเบรก",
+    );
+    await clearScoutPause();
+    expect("สั่งเปิดแล้วเบรกหายไป", (await scoutPause()) === undefined, "");
+    expect(
+      "ความผิดพลาดชนิดล็อกอินแยกออกจากชนิดอื่นได้ (ชนิดเดียวที่ห้ามลองซ้ำ)",
+      new MyOfficeLoginError("x") instanceof MyOfficeLoginError &&
+        !(new Error("x") instanceof MyOfficeLoginError),
+      "",
+    );
+    expect(
+      "ตารางตั้งต้นตรวจทุกครึ่งชั่วโมงในเวลาราชการ",
+      config.myoffice.checkCron === "0,30 8-16 * * *" || Boolean(process.env.MYOFFICE_CHECK_CRON),
+      config.myoffice.checkCron,
+    );
+  } finally {
+    // คืนสถานะเดิมของเครื่องนี้ — เทสต์ต้องไม่ปลดเบรกที่ระบบดึงไว้จริง
+    if (pausedBefore) await pauseScout(pausedBefore.reason);
+    else await clearScoutPause();
+  }
 
   // ── ห้องแจ้งหนังสือจากตาราง ────────────────────────────────────
   // จำห้องแจ้งหนังสือเดิมของเครื่องนี้ไว้ — เทสต์ต้องไม่ทิ้งค่าที่คนตั้งไว้

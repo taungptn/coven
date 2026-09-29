@@ -17,6 +17,7 @@ import {
 } from "./queue/index.js";
 import { startWorker } from "./queue/worker.js";
 import { ensureGalleryRoot } from "./integrations/drive/folders.js";
+import { scoutPause } from "./integrations/myoffice/guard.js";
 
 /**
  * เตือนเมื่อตั้งค่าไว้ครึ่ง ๆ กลาง ๆ
@@ -114,7 +115,14 @@ async function main(): Promise<void> {
 
   await startWorker();
 
-  if (config.myoffice.enabled) {
+  const paused = config.myoffice.enabled ? await scoutPause() : undefined;
+  if (paused) {
+    // เบรกถูกดึงไว้ตั้งแต่ก่อนรีสตาร์ต (ล็อกอินไม่ผ่าน) — deploy ไม่ใช่การอนุญาตให้ลองใหม่
+    await unscheduleMyOfficeCheck().catch(() => undefined);
+    console.log(
+      `[scout] หยุดเฝ้าดู MyOffice ไว้ตั้งแต่ ${paused.at} (${paused.reason}) — เปิดด้วย /หนังสือ เปิด`,
+    );
+  } else if (config.myoffice.enabled) {
     await scheduleMyOfficeCheck(config.myoffice.checkCron);
   } else {
     await unscheduleMyOfficeCheck().catch(() => undefined);

@@ -26,6 +26,15 @@ class CookieJar {
 }
 
 /**
+ * ล็อกอินไม่ผ่าน — แยกชนิดออกมาเพราะเป็นความผิดพลาดชนิดเดียวที่ **ห้ามลองซ้ำ**
+ *
+ * บัญชีเคยถูกบล็อกมาแล้วจากการล็อกอินผิดซ้ำ ๆ (Docker Compose กลืน `$` ในรหัสผ่าน
+ * แล้วตารางตรวจก็ล็อกอินผิดทุกชั่วโมงโดยไม่มีใครรู้) เน็ตล่มหรือหน้าเว็บเปลี่ยนลองรอบหน้าได้
+ * แต่รหัสผิดลองกี่รอบก็ผิด และทุกรอบคือก้าวเข้าใกล้การถูกบล็อกอีกครั้ง
+ */
+export class MyOfficeLoginError extends Error {}
+
+/**
  * ตัวเชื่อมต่อระบบ MyOffice ของโรงเรียน
  *
  * จุดที่ต้องระวังเป็นพิเศษ: ต้องตามรีไดเรกต์เอง (redirect: "manual")
@@ -98,7 +107,7 @@ export class MyOfficeClient {
 
     const home = await this.request(`${this.baseUrl}/`);
     if (!MyOfficeClient.isLoggedIn(home)) {
-      throw new Error(
+      throw new MyOfficeLoginError(
         "ล็อกอิน MyOffice ไม่สำเร็จ — ตรวจ MYOFFICE_USER / MYOFFICE_PASSWORD ใน .env",
       );
     }
@@ -123,10 +132,20 @@ export class MyOfficeClient {
   }
 }
 
+let shared: MyOfficeClient | undefined;
+
+/**
+ * ใช้ตัวเชื่อมต่อตัวเดียวตลอดอายุ process — session ของ MyOffice อยู่ได้ราวสามชั่วโมง
+ *
+ * เดิมสร้างใหม่ทุกรอบตรวจ = ล็อกอินใหม่ทุกรอบ ตรวจทุกครึ่งชั่วโมงก็ล็อกอินวันละ ๑๘ ครั้ง
+ * ใช้ตัวเดิมแล้วล็อกอินแค่ตอน session หมด (วันละราวสามครั้ง) — ยิ่งล็อกอินน้อย
+ * ยิ่งห่างจากการถูกมองว่าผิดปกติ (บัญชีนี้เคยถูกบล็อกมาแล้ว)
+ */
 export function createMyOfficeClient(): MyOfficeClient {
   const { baseUrl, username, password } = config.myoffice;
   if (!username || !password) {
     throw new Error("ยังไม่ได้ตั้ง MYOFFICE_USER / MYOFFICE_PASSWORD ใน .env");
   }
-  return new MyOfficeClient(baseUrl, username, password);
+  shared ??= new MyOfficeClient(baseUrl, username, password);
+  return shared;
 }

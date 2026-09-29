@@ -13,7 +13,8 @@ import {
 } from "../db/repo.js";
 import { addBoardNote } from "../db/work.js";
 import { notifyAlert } from "../discord/notify.js";
-import { checkMyOffice } from "../integrations/myoffice/monitor.js";
+import { MyOfficeLoginError } from "../integrations/myoffice/client.js";
+import { runGuardedCheck, scoutPause } from "../integrations/myoffice/guard.js";
 import { notifyTaskFailed, notifyTaskFinished } from "../notify/index.js";
 import {
   CHECK_MYOFFICE_QUEUE,
@@ -143,8 +144,10 @@ export async function startWorker(): Promise<void> {
 
   // ตัวเฝ้าดู MyOffice — ทำงานตามตารางที่ตั้งไว้
   await boss.work(CHECK_MYOFFICE_QUEUE, async () => {
+    // ตารางที่ค้างอยู่ในคิวตอนเบรกถูกดึง ต้องไม่ล็อกอินซ้ำอีกรอบ
+    if (await scoutPause()) return;
     try {
-      const results = await checkMyOffice();
+      const results = await runGuardedCheck();
       for (const r of results) {
         const note = r.seeded
           ? `บันทึกครั้งแรก ${r.found} ฉบับ (ไม่แจ้งเตือน)`
@@ -154,9 +157,13 @@ export async function startWorker(): Promise<void> {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error("[scout] ตรวจ MyOffice ล้มเหลว:", error);
-      await notifyAlert(`🔴 ตรวจ MyOffice ล้มเหลว: ${message}`).catch(
-        () => undefined,
-      );
+      await notifyAlert(
+        error instanceof MyOfficeLoginError
+          ? `🔴 ล็อกอิน MyOffice ไม่ผ่าน — **หยุดตรวจอัตโนมัติแล้ว** กันบัญชีถูกบล็อกซ้ำ\n` +
+              "ตรวจรหัสผ่านให้เรียบร้อย แล้วพิมพ์ `/หนังสือ ตรวจ` เพื่อลองหนึ่งครั้ง " +
+              "ผ่านแล้วค่อย `/หนังสือ เปิด`"
+          : `🔴 ตรวจ MyOffice ล้มเหลว: ${message}`,
+      ).catch(() => undefined);
     }
   });
 
