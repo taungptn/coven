@@ -29,6 +29,18 @@ import {
   createTask,
   DEFAULT_HISTORY_TURNS as HISTORY_TURNS,
 } from "../db/repo.js";
+import {
+  countByIndicator,
+  entryLine,
+  findEntryByPrefix,
+  halfLabel,
+  listRecent,
+  periodsAround,
+  restoreEntry,
+  softDeleteEntry,
+  todayIso,
+  vpaIndicators,
+} from "../db/portfolio.js";
 import { enqueueTask } from "../queue/index.js";
 import { storeAttachments } from "./attachments.js";
 import { agentBot, agentVoice } from "./voices.js";
@@ -128,6 +140,10 @@ export async function handleAdminCommand(
       await replyPendingTasks(message);
       return true;
 
+    case "/พอร์ต":
+      await replyPortfolio(message, argument);
+      return true;
+
     case "/ยกเลิก":
       await replyCancel(message, argument);
       return true;
@@ -150,6 +166,10 @@ export async function handleAdminCommand(
           "   พิมพ์ในเธรดที่มีอยู่แล้ว = มอบเธรดนั้นให้ ไม่แตกใหม่\n" +
           "`/แยก <ชื่อเรื่อง>` — แตกเธรดไว้คุยกับผมเรื่องนั้นแยก\n" +
           "`/คืน` — คืนเธรดนี้ให้ผม\n\n" +
+          "**พอร์ตงาน** — เล่าสิ่งที่ทำในห้องนี้ได้เลย ผมจดให้เอง แบ่งตามครึ่งปีงบ\n" +
+          "`/พอร์ต` — ล่าสุด ๑๐ รายการ · `/พอร์ต ตัวชี้วัด` — ครึ่งปีนี้ข้อไหนมีแล้ว ข้อไหนยังว่าง " +
+          "(`/พอร์ต ตัวชี้วัด ปี` = ทั้งปีงบ)\n" +
+          "`/พอร์ต ลบ <รหัส>` · `/พอร์ต คืน <รหัส>`\n\n" +
           "**งานค้าง**\n" +
           "`/งาน` — ดูว่าตอนนี้ค้างอะไรอยู่\n" +
           "`/ยกเลิก <รหัส>` · `/ยกเลิก ทั้งหมด` — หยุดงานที่ยังไม่จบ\n\n" +
@@ -455,6 +475,75 @@ async function replyHandOver(message: Message, argument: string): Promise<void> 
     `**${agent.name}** รับงานเธรดนี้ตั้งแต่นี้ไปครับ — พิมพ์สั่งได้เลย` +
       (voice || agentBot(agentId) ? " และจะตอบในชื่อกับรูปของตัวเอง" : "") +
       "\nอยากกลับไปเหมือนเดิมพิมพ์ `/คืน`",
+  );
+}
+
+/**
+ * ดูพอร์ตงาน — ตอบด้วยโค้ด ไม่เรียกโมเดล
+ *
+ * อยากรู้แค่ว่าจดอะไรไปแล้ว หรือข้อไหนยังว่าง ไม่ควรต้องจ่ายค่าโมเดลเพื่อให้มันอ่านตารางให้ฟัง
+ * ลบ = ซ่อน คืนได้ เพราะสิ่งที่วันนี้ดูเหมือนจดผิดอาจเป็นหลักฐานที่ต้องใช้ตอนสิ้นรอบ
+ */
+async function replyPortfolio(message: Message, argument: string): Promise<void> {
+  const [action = "", ...rest] = argument.trim().split(/\s+/);
+  const key = rest.join(" ");
+  const periods = periodsAround(todayIso());
+
+  if (action === "ลบ" || action === "คืน") {
+    const found = await findEntryByPrefix(key, { includeDeleted: action === "คืน" });
+    if (!found) {
+      await message.reply(
+        `ไม่พบรายการรหัส \`${key || "?"}\` (หรือรหัสสั้นจนตรงหลายรายการ) — ดูรหัสได้จาก \`/พอร์ต\``,
+      );
+      return;
+    }
+    const done =
+      action === "ลบ" ? await softDeleteEntry(found.id) : await restoreEntry(found.id);
+    await message.reply(
+      !done
+        ? `"${found.title}" ${action === "ลบ" ? "ถูกเอาออกอยู่แล้ว" : "ยังอยู่ในพอร์ตอยู่แล้ว"}ครับ`
+        : action === "ลบ"
+          ? `เอา "${found.title}" ออกจากพอร์ตแล้ว — คืนได้ด้วย \`/พอร์ต คืน ${found.id.slice(0, 8)}\``
+          : `คืน "${found.title}" เข้าพอร์ตแล้วครับ`,
+    );
+    return;
+  }
+
+  if (action === "ตัวชี้วัด") {
+    const wholeYear = /^(ปี|ทั้งปี)$/.test(key);
+    const range = wholeYear ? periods.thisYear : periods.thisHalf;
+    const counts = await countByIndicator(range.from, range.to);
+    const title = wholeYear
+      ? `ปีงบ ${periods.thisYear.fiscalYear} ทั้งปี`
+      : `${halfLabel(periods.thisHalf.half)} ปีงบ ${periods.thisHalf.fiscalYear}`;
+    let group = "";
+    const lines: string[] = [];
+    for (const row of await vpaIndicators()) {
+      if (row.group !== group) {
+        group = row.group;
+        lines.push(`**${group}**`);
+      }
+      const n = counts.get(row.code) ?? 0;
+      lines.push(`${n > 0 ? "✅" : "⬜"} ${row.code} ${row.name}${n > 0 ? ` — ${n}` : ""}`);
+    }
+    await message.reply(`พอร์ตงาน ${title}\n${lines.join("\n")}`.slice(0, 2000));
+    return;
+  }
+
+  const recent = await listRecent(10);
+  if (recent.length === 0) {
+    await message.reply(
+      "พอร์ตยังว่างอยู่ครับ — เล่าสิ่งที่ทำในห้องนี้ได้เลย แนบรูปมาด้วยก็ได้ ผมจดให้เอง",
+    );
+    return;
+  }
+  await message.reply(
+    (
+      `พอร์ตงานล่าสุด ${recent.length} รายการ · ตอนนี้อยู่${halfLabel(periods.thisHalf.half)} ` +
+      `ปีงบ ${periods.thisHalf.fiscalYear}\n` +
+      recent.map((entry) => entryLine(entry)).join("\n") +
+      "\n\n`/พอร์ต ตัวชี้วัด` ดูว่าข้อไหนยังว่าง · `/พอร์ต ลบ <รหัส>` เอาออก"
+    ).slice(0, 2000),
   );
 }
 

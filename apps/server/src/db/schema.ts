@@ -747,6 +747,63 @@ export const messageTemplates = pgTable("message_templates", {
   enabled: boolean("enabled").notNull().default(true),
 });
 
+/**
+ * พอร์ตงานของเจ้าของระบบ — ข้อเท็จจริงไว้เขียนรายงาน วPA (ดู migration 0032)
+ * ข้อมูลส่วนตัว ให้เฉพาะเอเจ้นท์ที่คุยกับเจ้าของระบบ ไม่ให้น้องมุดสังหรือหน้าครู
+ */
+export const portfolioEntries = pgTable(
+  "portfolio_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** วันที่เกิดเรื่องจริง ไม่ใช่วันที่จด */
+    happenedOn: date("happened_on").notNull().defaultNow(),
+    title: text("title").notNull(),
+    detail: text("detail").notNull().default(""),
+    /** รหัสตัวชี้วัด วPA เช่น "1.3" */
+    indicators: text("indicators").array().notNull().default([]),
+    tags: text("tags").array().notNull().default([]),
+    sourceTaskId: uuid("source_task_id").references(() => tasks.id, {
+      onDelete: "set null",
+    }),
+    sourceRef: text("source_ref"),
+    sourceMessageId: text("source_message_id"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (table) => [index("portfolio_entries_happened_idx").on(table.happenedOn)],
+);
+
+export const portfolioFiles = pgTable(
+  "portfolio_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    entryId: uuid("entry_id")
+      .notNull()
+      .references(() => portfolioEntries.id, { onDelete: "cascade" }),
+    taskFileId: uuid("task_file_id")
+      .notNull()
+      .references(() => taskFiles.id, { onDelete: "cascade" }),
+    /** ว่าง = ยังไม่ขึ้น Drive */
+    driveFileId: text("drive_file_id"),
+    driveUrl: text("drive_url"),
+    /** ไฟล์นี้เกี่ยวกับอะไร (ดัชนี) — null = ยังไม่สรุป · "" = อ่านไม่ได้ ไม่ต้องลองซ้ำ */
+    summary: text("summary"),
+    summarizedAt: timestamp("summarized_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [unique("portfolio_files_entry_id_task_file_id_key").on(table.entryId, table.taskFileId)],
+);
+
+export type PortfolioEntryRow = typeof portfolioEntries.$inferSelect;
+export type PortfolioFileRow = typeof portfolioFiles.$inferSelect;
+
 export type MonitoredDocumentRow = typeof monitoredDocuments.$inferSelect;
 export type StaffRow = typeof staff.$inferSelect;
 export type RecordKindRow = typeof recordKinds.$inferSelect;

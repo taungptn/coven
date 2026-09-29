@@ -1,13 +1,16 @@
 import { makeAskAgent } from "./impl/ask-agent.js";
 import { makeDelegate } from "./impl/delegate.js";
 import { makeFindStaff } from "./impl/find-staff.js";
+import { makeForgetWork } from "./impl/forget-work.js";
 import { makeListTaskFiles } from "./impl/list-task-files.js";
+import { makeLogWork } from "./impl/log-work.js";
 import { makeReadTaskFile } from "./impl/read-task-file.js";
 import { makeRemember } from "./impl/remember.js";
 import { makeSaveCertificateDraft } from "./impl/save-certificate-draft.js";
 import { makeSearchRecords } from "./impl/search-records.js";
 import { makeSaveDocx } from "./impl/save-docx.js";
 import { makeSaveOutput } from "./impl/save-output.js";
+import { makeSearchPortfolio } from "./impl/search-portfolio.js";
 import { makeWriteBoardNote } from "./impl/write-board-note.js";
 import { TOOL_NAMES, type ToolContext, type ToolName } from "./types.js";
 
@@ -23,7 +26,10 @@ export type BuiltTool =
   | ReturnType<typeof makeReadTaskFile>
   | ReturnType<typeof makeSaveOutput>
   | ReturnType<typeof makeSaveDocx>
-  | Awaited<ReturnType<typeof makeSaveCertificateDraft>>;
+  | Awaited<ReturnType<typeof makeSaveCertificateDraft>>
+  | Awaited<ReturnType<typeof makeLogWork>>
+  | Awaited<ReturnType<typeof makeSearchPortfolio>>
+  | ReturnType<typeof makeForgetWork>;
 
 // บาง tool ต้องอ่านฐานข้อมูลตอนสร้าง (เช่นแนบรายชื่อชนิดกิจกรรมปัจจุบัน)
 const FACTORIES: Record<
@@ -41,6 +47,9 @@ const FACTORIES: Record<
   save_output: makeSaveOutput,
   save_docx: makeSaveDocx,
   save_certificate_draft: makeSaveCertificateDraft,
+  log_work: makeLogWork,
+  search_portfolio: makeSearchPortfolio,
+  forget_work: makeForgetWork,
 };
 
 /**

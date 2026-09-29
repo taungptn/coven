@@ -48,3 +48,25 @@ export async function normalizeForDrive(input: Buffer): Promise<NormalizedImage>
     height: output.info.height,
   };
 }
+
+/**
+ * ย่อรูปไว้ให้โมเดลอ่าน — **ต่างจาก normalizeForDrive ที่ขยายทุกใบให้เท่ากัน**
+ *
+ * โมเดลคิดโทเคนตามจำนวนพิกเซล ขยายรูปเล็กเป็น 1920 คือจ่ายเพิ่มโดยไม่ได้รายละเอียดเพิ่ม
+ * (วัดจริง: รูป 256 px ที่ขยายแล้วกิน 5,197 โทเคน) · 1280 ยังอ่านตัวหนังสือบนเกียรติบัตรออก
+ * และไม่ขยายใบที่เล็กกว่านั้น
+ */
+const READING_EDGE = 1280;
+
+export async function shrinkForReading(input: Buffer): Promise<Buffer> {
+  return sharp(input)
+    .rotate()
+    .resize({
+      width: READING_EDGE,
+      height: READING_EDGE,
+      fit: "inside",
+      withoutEnlargement: true,
+    })
+    .jpeg({ quality: 85 })
+    .toBuffer();
+}

@@ -84,7 +84,7 @@ pnpm -r typecheck                            # ตรวจ type ทั้ง wo
 
 ```bash
 cd apps/server
-for t in test-agent-system test-agent-admin test-discord-orchestra test-cert-agent-wiring test-line-journey test-admin; do
+for t in test-agent-system test-agent-admin test-discord-orchestra test-work-portfolio test-cert-agent-wiring test-line-journey test-admin; do
   pnpm exec tsx src/dev/$t.ts
 done
 ```
@@ -154,4 +154,13 @@ done
 - รายงาน .docx ที่ครูสั่งจากหน้า LIFF → `reports/` (ประกอบ) · `docx/` (เขียนไฟล์เอง
   ไม่มี dependency) · `db/reports.ts` (ดึงข้อมูล) — ไฟล์อยู่ ๒๔ ชั่วโมงแล้วถูกกวาดทิ้ง
   ลิงก์เปิดสาธารณะด้วยโทเคนสุ่ม เพราะครูต้องเปิดจากคอมและส่งต่อให้หัวหน้าได้
+- **พอร์ตงานของเจ้าของระบบ** (ไว้เขียนรายงาน วPA) → `db/portfolio.ts` · เครื่องมือ `log_work` ·
+  `search_portfolio` · `forget_work` **ให้โฟ้ดโฟ้ดเท่านั้น** (ข้อมูลส่วนตัว ห้ามให้ตัวที่คุยกับครู)
+  ตัวชี้วัด วPA อยู่ที่ `skills/fodfod-dispatcher/context/vpa-indicators.md` — โค้ดอ่านไฟล์เดียวกันไปตรวจรหัส
+  แบ่งตาม**ครึ่งปีงบ** (๑ ต.ค.–๓๑ มี.ค. · ๑ เม.ย.–๓๐ ก.ย.) · ดู/ลบ/คืนด้วย `/พอร์ต` ใน Discord
+  รูปขึ้น Drive โฟลเดอร์ "พอร์ตงานของฉัน" ข้างคลังภาพครู — **ห้ามแชร์ลิงก์** (`integrations/drive/portfolio.ts`)
+  ไฟล์ในพอร์ต (รูป · PDF) ถูกอ่านแล้วเขียน**ดัชนี**ว่าเกี่ยวกับอะไร ครั้งเดียวต่อไฟล์ เบื้องหลัง
+  (`portfolio/summarize.ts` · opus-5-5 effort low · ราว $0.01 ต่อรูปหรือ PDF หน้าเดียว) —
+  โฟ้ดโฟ้ดเองยังไม่อ่านไฟล์ตอนคุย เพราะไฟล์ที่โยนเข้า #office ไม่ใช่ผลงานทุกไฟล์
+  ต่างจากคลังภาพที่แชร์ลิงก์ให้ครูทุกคน โฟลเดอร์นี้เห็นได้เฉพาะสมาชิกของ Shared Drive
 - งานที่ค้างไว้พร้อมเหตุผลและผลสำรวจ → `docs/backlog/`

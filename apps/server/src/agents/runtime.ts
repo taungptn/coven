@@ -40,7 +40,7 @@ import {
 } from "../line/composed-replies.js";
 
 /** ไฟล์ที่ใหญ่กว่านี้ไม่แนบเข้า request (ลิมิต request ของ API คือ 32MB หลัง base64) */
-const MAX_INLINE_BYTES = 15 * 1024 * 1024;
+export const MAX_INLINE_BYTES = 15 * 1024 * 1024;
 
 /** กันลูป tool วนไม่จบ */
 const MAX_ITERATIONS = 12;
@@ -151,9 +151,9 @@ export async function buildSystemPrompt(
   return { text, parts };
 }
 
-type ImageMediaType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+export type ImageMediaType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
 
-function toImageMediaType(mimeType: string): ImageMediaType | undefined {
+export function toImageMediaType(mimeType: string): ImageMediaType | undefined {
   switch (mimeType) {
     case "image/png":
     case "image/jpeg":

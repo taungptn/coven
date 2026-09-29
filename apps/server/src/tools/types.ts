@@ -21,6 +21,9 @@ export const TOOL_NAMES = [
   "search_records",
   "find_staff",
   "save_certificate_draft",
+  "log_work",
+  "search_portfolio",
+  "forget_work",
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];
@@ -55,4 +58,8 @@ export const TOOL_INFO: Record<ToolName, ToolInfo> = {
     label: "บันทึกร่างเกียรติบัตรของครู",
     writes: true,
   },
+  // สามตัวนี้คือข้อมูลส่วนตัวของเจ้าของระบบ — ห้ามติ๊กให้เอเจ้นท์ที่คุยกับครู (น้องมุดสัง)
+  log_work: { label: "จดพอร์ตงานของเจ้าของระบบ (ส่วนตัว — ห้ามให้ตัวที่คุยกับครู)", writes: true },
+  search_portfolio: { label: "ค้นพอร์ตงานของเจ้าของระบบ (ส่วนตัว — ห้ามให้ตัวที่คุยกับครู)", writes: false },
+  forget_work: { label: "ซ่อนรายการในพอร์ตงาน (คืนได้)", writes: true },
 };
