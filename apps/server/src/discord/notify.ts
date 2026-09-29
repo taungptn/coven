@@ -302,12 +302,17 @@ const SOURCE_LABELS: Record<string, string> = {
 export const NOTICES_PER_ROUND = 10;
 
 /** ข้อความแจ้งหนังสือหนึ่งฉบับ — แยกเป็นฟังก์ชันล้วนให้เทสต์ได้โดยไม่แตะ Discord */
-export function formatDocumentNotice(doc: MonitoredDocumentRow): string {
+export function formatDocumentNotice(
+  doc: MonitoredDocumentRow,
+  mentionUserId?: string,
+): string {
   const kind = SOURCE_LABELS[doc.source] ?? doc.source;
   const from = doc.sender ? ` · จาก ${doc.sender}` : "";
   const when = doc.sentAtText ? ` · ${doc.sentAtText}` : "";
   const reg = doc.regNumber ? ` (${doc.regNumber})` : "";
-  const text = `📬 **[${kind}]** ${doc.title}${reg}${from}${when}\n<${doc.detailUrl}>`;
+  const text =
+    `${mentionUserId ? `<@${mentionUserId}> ` : ""}` +
+    `📬 **[${kind}]** ${doc.title}${reg}${from}${when}\n<${doc.detailUrl}>`;
   return text.length > DISCORD_MESSAGE_LIMIT
     ? `${text.slice(0, DISCORD_MESSAGE_LIMIT - 1)}…`
     : text;
@@ -342,11 +347,22 @@ export async function notifyNewDocuments(
   const channel = await fetchSendableChannel(await noticeChannel());
   if (!channel) return [];
 
+  /*
+   * @เจ้าของระบบเฉพาะข้อความแรกของรอบ — ให้มือถือเด้งแน่นอนโดยไม่ขึ้นกับการตั้งแจ้งเตือนของห้อง
+   *
+   * ไม่ @ ทุกฉบับ เพราะหลังระบบหยุดไปนานจะมีของค้างเป็นสิบ เด้งสิบครั้งติดกันคือเหตุให้ปิดเสียงห้องทิ้ง
+   * แล้วฉบับสำคัญครั้งหน้าก็เงียบไปด้วย
+   */
+  const ownerId = config.discord.ownerId;
   const sent: DocumentNotice[] = [];
-  for (const doc of docs.slice(0, NOTICES_PER_ROUND)) {
+  for (const [index, doc] of docs.slice(0, NOTICES_PER_ROUND).entries()) {
     let message: Message;
     try {
-      message = await channel.send(formatDocumentNotice(doc));
+      const mention = index === 0 ? ownerId : undefined;
+      message = await channel.send({
+        content: formatDocumentNotice(doc, mention),
+        allowedMentions: { users: mention ? [mention] : [] },
+      });
     } catch (error) {
       // ส่งฉบับนี้ไม่ได้ = ฉบับถัดไปก็คงไม่ได้ หยุดรอบนี้ไว้ ที่เหลือยังค้างให้รอบหน้า
       console.error("[discord] แจ้งหนังสือใหม่ไม่สำเร็จ:", error);

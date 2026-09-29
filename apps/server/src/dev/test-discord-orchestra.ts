@@ -192,6 +192,11 @@ async function main(): Promise<void> {
     notice.split("\n")[0] ?? "",
   );
   expect(
+    "@เจ้าของระบบนำหน้าได้ (ใช้กับข้อความแรกของรอบ) · ไม่ส่งมาก็ไม่มี @",
+    formatDocumentNotice(doc, "123").startsWith("<@123> 📬") && !notice.includes("<@"),
+    formatDocumentNotice(doc, "123").slice(0, 12),
+  );
+  expect(
     "ข้อความแจ้งไม่เกินลิมิตของ Discord แม้ชื่อเรื่องยาวมาก",
     formatDocumentNotice({ ...doc, title: "ย".repeat(5000) }).length <= 2000,
     `${formatDocumentNotice({ ...doc, title: "ย".repeat(5000) }).length}`,
