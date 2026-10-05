@@ -245,7 +245,7 @@ export class GoogleDriveClient {
   /**
    * เขียนเนื้อไฟล์ใหม่ทับไฟล์เดิม — id เดิม ลิงก์เดิม
    *
-   * ใช้กับ Second Brain ที่ระบบเขียนไฟล์ชุดเดิมซ้ำทุกครั้งที่ข้อมูลเปลี่ยน ถ้าอัปเป็นไฟล์ใหม่
+   * ใช้กับ Vault ที่ระบบเขียนไฟล์ชุดเดิมซ้ำทุกครั้งที่ข้อมูลเปลี่ยน ถ้าอัปเป็นไฟล์ใหม่
    * Drive จะมีไฟล์ชื่อซ้ำกันเต็มโฟลเดอร์ (Drive ยอมให้ชื่อซ้ำ) และ Drive for desktop บนคอม
    * จะเห็นเป็น "README (1).md" "README (2).md" แทนที่จะเป็นไฟล์เดิมที่ถูกแก้
    *
@@ -269,6 +269,25 @@ export class GoogleDriveClient {
       );
     }
     return true;
+  }
+
+  /** เปลี่ยนชื่อไฟล์/โฟลเดอร์ — id เดิม ลิงก์เดิม ของข้างในไม่ขยับ */
+  async renameFile(fileId: string, name: string): Promise<void> {
+    const token = await this.accessToken();
+    const response = await fetch(
+      `${FILES_URL}/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=id`,
+      {
+        method: "PATCH",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ name }),
+      },
+    );
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new Error(
+        `เปลี่ยนชื่อบน Drive ไม่สำเร็จ (HTTP ${response.status}): ${detail.slice(0, 300)}`,
+      );
+    }
   }
 
   /**

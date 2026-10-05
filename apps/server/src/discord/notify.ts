@@ -7,7 +7,7 @@ import {
 import { getAgent } from "../agents/registry.js";
 import { config } from "../config.js";
 import { getTask } from "../db/repo.js";
-import { noticeChannel } from "../db/routes.js";
+import { lineActivityChannel, noticeChannel } from "../db/routes.js";
 import type { MonitoredDocumentRow, TaskRow } from "../db/schema.js";
 import { listOutputFiles } from "../storage/files.js";
 import { fetchSendableChannel } from "./bot.js";
@@ -269,24 +269,48 @@ export async function notifyAlert(message: string): Promise<void> {
 
 
 /**
- * รายงานความเคลื่อนไหวของ LINE OA
+ * รายงานความเคลื่อนไหวของ LINE OA — **ในนามน้องมุดสัง** (ชื่อ + รูปแมวส้ม ผ่าน webhook)
  *
  * แยกจาก #alerts เพราะคนละเจตนา — alerts คือ "มีอะไรพัง ต้องเข้าไปดู"
  * ส่วนห้องนี้คือ "เกิดอะไรขึ้นบ้างวันนี้" ซึ่งอ่านผ่าน ๆ ได้ ไม่ต้องลงมือทำอะไร
  * ถ้าปนกันห้อง alerts จะเต็มจนเรื่องที่ต้องรีบจริงจมหาย
  *
- * **ข้อความพวกนี้ไม่ใช่น้องมุดสังพูด** เป็น log ที่โค้ดเขียนตอนครูทำอะไรบางอย่าง
- * จึงติดป้ายช่องทางไว้ ไม่ใช่ป้ายชื่อเอเจ้นท์ — มุดสังเป็นคนงานเบื้องหลังที่ webhook
- * ปลุกให้อ่านรูปแล้วจบ ไม่ได้มีตัวตนใน Discord และไม่ควรทำให้ดูเหมือนมี
+ * **ไม่เรียกโมเดลเลย** — ข้อความประกอบด้วยโค้ดจากข้อมูลที่บันทึกแล้ว เจ้าของระบบสั่งให้
+ * มุดสังเป็นคนแจ้ง (เดิมติดป้าย [LINE] จากบอทหลัก) ซึ่งตรงกับความจริง: ใบพวกนี้คืองานที่มุดสังอ่าน
+ * สิทธิ์ของมุดสังไม่เปลี่ยน — มันยังคุยกับครูทาง LINE อย่างเดียวและค้นข้ามครูไม่ได้
  *
- * ไม่ได้ตั้งช่องไว้ = เงียบไป ไม่ถือว่าผิดพลาด
+ * webhook ตอบ reply ไม่ได้ ซึ่งไม่เสียอะไรที่นี่ เพราะรายงานแต่ละบรรทัดยืนได้ด้วยตัวเอง
+ * ใช้ webhook ไม่ได้ (สิทธิ์ Manage Webhooks ไม่พอ) ถอยไปบอทหลัก + ป้ายชื่อ ข้อความไม่หาย
+ *
+ * ไม่ได้ตั้งห้องไว้ = เงียบไป ไม่ถือว่าผิดพลาด
  */
 export async function reportLineActivity(message: string): Promise<void> {
   if (!config.discord.enabled) return;
-  const room = await fetchSendableChannel(config.discord.channels.lineActivity);
-  const tagged = `\`[LINE]\` ${message}`;
-  await room?.send(tagged.slice(0, DISCORD_MESSAGE_LIMIT));
+  const channelId = await lineActivityChannel();
+  if (!channelId) return;
+
+  const text = message.slice(0, DISCORD_MESSAGE_LIMIT);
+  const voice = await agentVoice(channelId, LINE_AGENT_ID, { anyPlace: true });
+  if (voice) {
+    await voice.webhook.send({
+      content: text,
+      username: voice.username,
+      // รายงานไม่ควร @ ใครโดยไม่ตั้งใจ — ชื่อครูบางคนพิมพ์มากับเครื่องหมายแปลก ๆ
+      allowedMentions: { parse: [] },
+      ...(voice.threadId ? { threadId: voice.threadId } : {}),
+    });
+    return;
+  }
+
+  const room = await fetchSendableChannel(channelId);
+  await room?.send({
+    content: `${speakerLabel(LINE_AGENT_ID)}\n${text}`.slice(0, DISCORD_MESSAGE_LIMIT),
+    allowedMentions: { parse: [] },
+  });
 }
+
+/** เอเจ้นท์ที่ดูแล LINE OA — เจ้าของรายงานในห้องนี้ */
+const LINE_AGENT_ID = "moodsan";
 
 const SOURCE_LABELS: Record<string, string> = {
   tkk2: "หนังสือราชการ",

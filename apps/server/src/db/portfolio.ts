@@ -75,7 +75,7 @@ export function parseIndicators(markdown: string): Indicator[] {
   return out;
 }
 
-/** เนื้อไฟล์ตัวชี้วัดทั้งไฟล์ — Second Brain คัดลอกไปทั้งก้อน ให้ ChatGPT/Codex เห็นชุดเดียวกับโฟ้ดโฟ้ด */
+/** เนื้อไฟล์ตัวชี้วัดทั้งไฟล์ — Vault คัดลอกไปทั้งก้อน ให้ ChatGPT/Codex เห็นชุดเดียวกับโฟ้ดโฟ้ด */
 export function vpaIndicatorsMarkdown(): Promise<string> {
   return readFile(INDICATOR_FILE, "utf8");
 }

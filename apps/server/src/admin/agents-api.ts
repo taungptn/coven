@@ -629,7 +629,7 @@ export async function registerAgentAdminApi(app: FastifyInstance): Promise<void>
           agentId: z.string().min(1),
           label: z.string().max(100).nullable().optional(),
           // ไม่ส่งมา = คงชนิดเดิม — เปลี่ยนเจ้าของห้องไม่ควรทำให้ห้องแจ้งหนังสือหายไปด้วย
-          kind: z.enum(["chat", "notices"]).optional(),
+          kind: z.enum(["chat", "notices", "line"]).optional(),
         })
         .safeParse(request.body ?? {});
       if (!parsed.success) {

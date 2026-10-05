@@ -400,7 +400,7 @@ export async function staffProfiles(ids?: number[]): Promise<StaffProfile[]> {
 /**
  * บรรทัดเดียวบอกว่าคนนี้เป็นใคร — ชื่อ ตำแหน่ง วิทยฐานะ กลุ่มสาระ หน้าที่ หัวหน้าอะไร
  *
- * ใช้ทั้งตอนเอเจ้นท์ค้นทะเบียน (find_staff) และตอนเขียน Second Brain ให้ ChatGPT/Codex อ่าน
+ * ใช้ทั้งตอนเอเจ้นท์ค้นทะเบียน (find_staff) และตอนเขียน Vault ให้ ChatGPT/Codex อ่าน
  * ชื่อกับตำแหน่งในหนังสือราชการต้องตรงกันทุกที่ จึงมีที่ประกอบที่เดียว
  */
 export function describeStaff(row: StaffProfile): string {

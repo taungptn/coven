@@ -122,7 +122,7 @@ export async function makeLogWork(ctx: ToolContext) {
       // ไม่รอ — สรุปดัชนีของไฟล์ + อัปขึ้น Drive เบื้องหลัง ของค้างจากรอบก่อนก็ตามไปด้วย
       // ล้มก็ไม่กระทบการจด (ดู portfolio/summarize.ts)
       void processPortfolioFiles();
-      // ให้ ChatGPT/Codex เห็นรายการนี้ใน Second Brain ภายในราวหนึ่งนาที ไม่ต้องรอตารางครึ่งชั่วโมง
+      // ให้ ChatGPT/Codex เห็นรายการนี้ใน Vault ภายในราวหนึ่งนาที ไม่ต้องรอตารางครึ่งชั่วโมง
       requestVaultSync();
 
       const entry = await getEntry(entryId);

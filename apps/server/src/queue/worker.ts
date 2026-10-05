@@ -198,11 +198,11 @@ export async function startWorker(): Promise<void> {
     try {
       const result = await syncVault();
       if (result.written.length > 0) {
-        console.log(`[vault] เขียน Second Brain ${result.written.length} ไฟล์: ${result.written.join(", ")}`);
+        console.log(`[vault] เขียน Vault ${result.written.length} ไฟล์: ${result.written.join(", ")}`);
       }
     } catch (error) {
       // ไม่เตือนใน #alerts — สำเนาเก่าไปหนึ่งรอบไม่เสียหาย รอบหน้าลองใหม่เอง
-      console.error("[vault] เขียน Second Brain ไม่สำเร็จ:", error);
+      console.error("[vault] เขียน Vault ไม่สำเร็จ:", error);
     }
   });
 

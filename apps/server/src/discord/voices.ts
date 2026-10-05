@@ -293,6 +293,7 @@ async function ownsPlace(
 export async function agentVoice(
   sourceRef: string,
   agentId: string,
+  options: { anyPlace?: boolean } = {},
 ): Promise<AgentVoice | undefined> {
   const agent = getAgent(agentId);
   const client = getDiscordClient();
@@ -306,7 +307,10 @@ export async function agentVoice(
     const parent = isThread ? channel.parent : channel;
     if (!parent || !("fetchWebhooks" in parent)) return undefined;
 
-    if (!(await ownsPlace(sourceRef, isThread ? channel.parentId : null, agentId))) {
+    if (
+      !options.anyPlace &&
+      !(await ownsPlace(sourceRef, isThread ? channel.parentId : null, agentId))
+    ) {
       return undefined;
     }
 

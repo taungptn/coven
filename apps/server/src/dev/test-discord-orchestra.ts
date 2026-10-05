@@ -15,7 +15,13 @@ import { readFile } from "node:fs/promises";
 
 import { getAgent, listAgents } from "../agents/registry.js";
 import { closeDb } from "../db/client.js";
-import { listRoutes, noticeChannel, resetRoute, setRoute } from "../db/routes.js";
+import {
+  lineActivityChannel,
+  listRoutes,
+  noticeChannel,
+  resetRoute,
+  setRoute,
+} from "../db/routes.js";
 import type { MonitoredDocumentRow } from "../db/schema.js";
 import {
   agentFromLabel,
@@ -78,6 +84,7 @@ function who(content: string, repliedAgentId?: string): string {
 const STAMP = Date.now();
 const ROOM_A = `test-notice-a-${STAMP}`;
 const ROOM_B = `test-notice-b-${STAMP}`;
+const ROOM_C = `test-notice-c-${STAMP}`;
 
 async function main(): Promise<void> {
   // ── ใครถูกเรียก ─────────────────────────────────────────────────
@@ -377,7 +384,7 @@ async function main(): Promise<void> {
   // ── ห้องแจ้งหนังสือจากตาราง ────────────────────────────────────
   // จำห้องแจ้งหนังสือเดิมของเครื่องนี้ไว้ — เทสต์ต้องไม่ทิ้งค่าที่คนตั้งไว้
   const before = (await listRoutes()).filter(
-    (row) => !row.isDefault && row.kind === "notices",
+    (row) => !row.isDefault && (row.kind === "notices" || row.kind === "line"),
   );
 
   try {
@@ -399,11 +406,27 @@ async function main(): Promise<void> {
       (await noticeChannel()) === ROOM_B,
       String(await noticeChannel()),
     );
+
+    // ห้องรายงาน LINE ของน้องมุดสัง — เลือกจากตารางได้ มีได้ห้องเดียว ไม่ไปแย่งห้องแจ้งหนังสือ
+    await setRoute(ROOM_A, "fodfod", "ห้องทดสอบ A", "line");
+    expect(
+      "ตั้งห้องรายงาน LINE จากตารางได้ และห้องแจ้งหนังสือยังอยู่ที่เดิม",
+      (await lineActivityChannel()) === ROOM_A && (await noticeChannel()) === ROOM_B,
+      `line=${await lineActivityChannel()} · notices=${await noticeChannel()}`,
+    );
+    await setRoute(ROOM_C, "fodfod", "ห้องทดสอบ C", "line");
+    const lineRows = (await listRoutes()).filter((row) => row.kind === "line");
+    expect(
+      "ห้องรายงาน LINE มีได้ห้องเดียว — ตั้งห้องใหม่แล้วห้องเก่ากลับเป็นห้องคุย",
+      lineRows.length === 1 && lineRows[0]?.channelId === ROOM_C,
+      lineRows.map((row) => row.channelId).join(",") || "ไม่มี",
+    );
   } finally {
     await resetRoute(ROOM_A);
     await resetRoute(ROOM_B);
+    await resetRoute(ROOM_C);
     for (const row of before) {
-      await setRoute(row.channelId, row.agentId, row.label, "notices");
+      await setRoute(row.channelId, row.agentId, row.label, row.kind);
     }
   }
 

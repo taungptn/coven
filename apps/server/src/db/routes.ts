@@ -47,7 +47,14 @@ export function routeDefaults(): RouteDefault[] {
  * ห้องแจ้งหนังสือเลือกจากหน้าเว็บได้ ไม่ต้องแก้ DISCORD_CHANNEL_WEB_MONITOR ใน .env
  * (เจ้าของระบบลบห้องใน Discord ทิ้งมาแล้วสองรอบ และการแก้ .env บน VPS มีกับดัก inode)
  */
-export type RouteKind = "chat" | "notices";
+export type RouteKind = "chat" | "notices" | "line";
+
+/** ชนิดห้องที่มีได้ห้องเดียว — ห้องคุยมีกี่ห้องก็ได้ */
+const SINGLE_KINDS: readonly RouteKind[] = ["notices", "line"];
+
+function toKind(value: string): RouteKind {
+  return value === "notices" || value === "line" ? value : "chat";
+}
 
 interface CachedRoute {
   agentId: string;
@@ -68,7 +75,7 @@ async function load(): Promise<Map<string, CachedRoute>> {
   cache = new Map(
     rows.map((row) => [
       row.channelId,
-      { agentId: row.agentId, kind: row.kind === "notices" ? "notices" : "chat" },
+      { agentId: row.agentId, kind: toKind(row.kind) },
     ]),
   );
   return cache;
@@ -157,6 +164,23 @@ export async function noticeChannel(): Promise<string | undefined> {
   return config.discord.channels.webMonitor ?? config.discord.channels.fodfod;
 }
 
+/**
+ * ห้องที่น้องมุดสังรายงานความเคลื่อนไหวของ LINE — แถวในตารางที่ตั้งเป็น line มาก่อน ถอยไป .env
+ *
+ * เลือกจากหน้าเว็บได้แบบห้องแจ้งหนังสือ — เดิมต้องตั้ง DISCORD_CHANNEL_LINE ใน .env บน VPS
+ * ซึ่งไม่เคยถูกตั้ง รายงานทุกใบที่มุดสังบันทึกจึงเงียบหายมาตลอดโดยไม่มีอะไรฟ้อง
+ */
+export async function lineActivityChannel(): Promise<string | undefined> {
+  try {
+    for (const [channelId, route] of await load()) {
+      if (route.kind === "line") return channelId;
+    }
+  } catch (error) {
+    console.error("[routes] อ่านห้องรายงาน LINE ไม่ได้ ใช้ค่าใน .env:", error);
+  }
+  return config.discord.channels.lineActivity;
+}
+
 export interface RouteRow {
   channelId: string;
   label: string | null;
@@ -191,7 +215,7 @@ export async function listRoutes(): Promise<RouteRow[]> {
       channelId: row.channelId,
       label: row.label ?? preset?.label ?? null,
       agentId: row.agentId,
-      kind: row.kind === "notices" ? "notices" : "chat",
+      kind: toKind(row.kind),
       isDefault: false,
       // ห้องที่ผู้ดูแลเพิ่มเอง ไม่มีค่าตั้งต้นของตัวเอง — คืนค่าเดิมคือกลับไปหาโฟ้ดโฟ้ด
       defaultAgentId: preset?.defaultAgentId ?? DEFAULT_AGENT_ID,
@@ -220,11 +244,11 @@ export async function setRoute(
      * ถ้ามีสองห้อง ระบบจะหยิบห้องไหนก็ได้ตามลำดับที่ฐานข้อมูลคืนมา ซึ่งเปลี่ยนได้
      * โดยไม่มีใครแตะอะไร หนังสือจะไปโผล่คนละห้องแบบสุ่ม
      */
-    if (kind === "notices") {
+    if (kind && SINGLE_KINDS.includes(kind)) {
       await tx
         .update(agentRoutes)
         .set({ kind: "chat", updatedAt: new Date() })
-        .where(and(eq(agentRoutes.kind, "notices"), ne(agentRoutes.channelId, channelId)));
+        .where(and(eq(agentRoutes.kind, kind), ne(agentRoutes.channelId, channelId)));
     }
     await tx
       .insert(agentRoutes)

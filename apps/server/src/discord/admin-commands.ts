@@ -160,7 +160,7 @@ export async function handleAdminCommand(
       return true;
 
     case "/สมอง":
-      await replySecondBrain(message);
+      await replyVault(message);
       return true;
 
     case "/ยกเลิก":
@@ -190,7 +190,7 @@ export async function handleAdminCommand(
           "`/พอร์ต` — ล่าสุด ๑๐ รายการ · `/พอร์ต ตัวชี้วัด` — ครึ่งปีนี้ข้อไหนมีแล้ว ข้อไหนยังว่าง " +
           "(`/พอร์ต ตัวชี้วัด ปี` = ทั้งปีงบ)\n" +
           "`/พอร์ต ลบ <รหัส>` · `/พอร์ต คืน <รหัส>`\n\n" +
-          "**Second Brain** (ให้ ChatGPT/Codex บนคอมรู้เรื่องเดียวกับทีม)\n" +
+          "**Vault** (ให้ ChatGPT/Codex บนคอมรู้เรื่องเดียวกับทีม)\n" +
           "`/สมอง` — เขียนลง Drive ทันทีหนึ่งรอบ และบอกลิงก์โฟลเดอร์ (ปกติเขียนเองทุกครึ่งชั่วโมง)\n\n" +
           "**หนังสือ MyOffice**\n" +
           "`/หนังสือ` ดูสถานะ · `/หนังสือ ตรวจ` เข้าไปดูทันทีหนึ่งรอบ · " +
@@ -504,16 +504,16 @@ async function replyHandOver(message: Message, argument: string): Promise<void> 
 }
 
 /**
- * เขียน Second Brain ทันทีหนึ่งรอบ แล้วบอกว่าอยู่ไหน — โค้ดล้วน ไม่เรียกโมเดล
+ * เขียน Vault ทันทีหนึ่งรอบ แล้วบอกว่าอยู่ไหน — โค้ดล้วน ไม่เรียกโมเดล
  *
  * ปกติเขียนเองทุกครึ่งชั่วโมงและหลังจดพอร์ต คำสั่งนี้มีไว้ตอนเพิ่งแก้ข้อมูลจากหน้าเว็บ
  * แล้วอยากให้ ChatGPT/Codex บนคอมเห็นทันที และไว้หาลิงก์โฟลเดอร์
  */
-async function replySecondBrain(message: Message): Promise<void> {
+async function replyVault(message: Message): Promise<void> {
   try {
     const result = await syncVault();
     if (result.skipped) {
-      await message.reply("ยังไม่ได้ตั้งค่า Google Drive ครับ — Second Brain ไม่มีที่ให้เขียน");
+      await message.reply("ยังไม่ได้ตั้งค่า Google Drive ครับ — Vault ไม่มีที่ให้เขียน");
       return;
     }
     await message.reply(
@@ -521,11 +521,11 @@ async function replySecondBrain(message: Message): Promise<void> {
         ? `เขียนใหม่ ${result.written.length} ไฟล์: ${result.written.map((path) => `\`${path}\``).join(" ")}`
         : `ไม่มีไฟล์ไหนเปลี่ยนครับ (${result.unchanged} ไฟล์ตรงกับข้อมูลล่าสุดแล้ว)`) +
         `\nโฟลเดอร์: ${result.folderUrl}\n` +
-        "บนคอม: Google Drive for desktop → Shared drives → `Second Brain` ให้ Codex อ่านจากตรงนั้นได้เลย",
+        "บนคอม: Google Drive for desktop → Shared drives → `Vault` ให้ Codex อ่านจากตรงนั้นได้เลย",
     );
   } catch (error) {
     const text = error instanceof Error ? error.message : String(error);
-    await message.reply(`เขียน Second Brain ไม่สำเร็จ: ${text.slice(0, 300)}`);
+    await message.reply(`เขียน Vault ไม่สำเร็จ: ${text.slice(0, 300)}`);
   }
 }
 

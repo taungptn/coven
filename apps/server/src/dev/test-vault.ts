@@ -1,5 +1,5 @@
 /**
- * ตรวจ Second Brain โดยไม่เรียกโมเดล และไม่แตะ Google Drive
+ * ตรวจ Vault โดยไม่เรียกโมเดล และไม่แตะ Google Drive
  *
  * ของที่ผิดแล้วไม่มี error ให้เห็น มีแต่ ChatGPT/Codex รู้ผิด หรือรู้มากเกิน:
  *   ผลงาน/เกียรติบัตรของครูหลุดเข้า vault (เจ้าของระบบบอกชัดว่าไม่เกี่ยว และ ChatGPT บัญชีงาน
@@ -35,7 +35,7 @@ const expect = (name: string, ok: boolean, detail: string): void => {
 
 const STAMP = Date.now();
 const SECRET_CERT = `[VAULT-LEAK-${STAMP}] เกียรติบัตรครูห้ามหลุด`;
-const ENTRY_TITLE = `ทดสอบ second brain ${STAMP}`;
+const ENTRY_TITLE = `ทดสอบ vault ${STAMP}`;
 
 async function main(): Promise<void> {
   // ── ฟังก์ชันล้วน ───────────────────────────────────────────────

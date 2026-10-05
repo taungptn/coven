@@ -38,7 +38,7 @@ import {
 } from "./render.js";
 
 /**
- * เขียน Second Brain ลง Google Drive — เฉพาะไฟล์ที่เนื้อเปลี่ยน
+ * เขียน Vault ลง Google Drive — เฉพาะไฟล์ที่เนื้อเปลี่ยน
  *
  * โฟลเดอร์อยู่ระดับบนสุดของ Shared Drive ข้างคลังภาพครู
  * ⚠ **ห้ามเรียก shareWithLinkViewer กับโฟลเดอร์นี้** — คลังภาพเปิดได้เพราะแชร์ลิงก์
@@ -58,7 +58,18 @@ let rootId: string | undefined;
 async function ensureVaultRoot(): Promise<string | undefined> {
   if (rootId) return rootId;
   const saved = await getSetting(ROOT_SETTING).catch(() => undefined);
-  if (saved) return (rootId = saved);
+  if (saved) {
+    rootId = saved;
+    /*
+     * ตั้งชื่อให้ตรงครั้งเดียวต่อการบูต — ชื่อโฟลเดอร์เปลี่ยนได้ (Second Brain → Vault ๕ ต.ค. ๖๙)
+     * เปลี่ยนชื่อด้วย id เดิม ลิงก์ที่แจกไปแล้วกับโฟลเดอร์ที่ซิงก์ลงคอมจึงใช้ต่อได้
+     * ล้มก็ไม่เป็นไร ชื่อเก่ายังใช้งานได้ทุกอย่าง
+     */
+    await getDriveClient()
+      ?.renameFile(saved, VAULT_FOLDER_NAME)
+      .catch((error: unknown) => console.error("[vault] ตั้งชื่อโฟลเดอร์ไม่สำเร็จ:", error));
+    return rootId;
+  }
 
   const client = getDriveClient();
   const driveId = config.googleDrive.folderId;
@@ -226,7 +237,7 @@ export function requestVaultSync(delayMs = 60_000): void {
   pending = setTimeout(() => {
     pending = undefined;
     void syncVault().catch((error: unknown) =>
-      console.error("[vault] เขียน Second Brain ไม่สำเร็จ:", error),
+      console.error("[vault] เขียน Vault ไม่สำเร็จ:", error),
     );
   }, delayMs);
   pending.unref?.();

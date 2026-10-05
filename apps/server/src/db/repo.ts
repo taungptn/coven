@@ -609,7 +609,7 @@ export async function listPendingDocuments(): Promise<MonitoredDocumentRow[]> {
 }
 
 /**
- * หนังสือที่เข้ามาในช่วงหลัง — ใช้เขียน Second Brain ให้ ChatGPT/Codex รู้ว่าเพิ่งมีอะไรเข้ามา
+ * หนังสือที่เข้ามาในช่วงหลัง — ใช้เขียน Vault ให้ ChatGPT/Codex รู้ว่าเพิ่งมีอะไรเข้ามา
  * นับจากวันที่ระบบเห็นครั้งแรก (first_seen_at) ไม่ใช่วันที่ในหนังสือ ซึ่งเป็นข้อความอ่านอย่างเดียว
  */
 export async function listRecentDocuments(days: number): Promise<MonitoredDocumentRow[]> {

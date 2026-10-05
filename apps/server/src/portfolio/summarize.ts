@@ -163,7 +163,7 @@ export function summarizePortfolioFiles(): Promise<number> {
  */
 export async function processPortfolioFiles(): Promise<void> {
   const results = await Promise.allSettled([summarizePortfolioFiles(), syncPortfolioUploads()]);
-  // ดัชนีกับลิงก์ Drive ของไฟล์เพิ่งได้มา — เขียน Second Brain อีกรอบให้ ChatGPT/Codex เห็นด้วย
+  // ดัชนีกับลิงก์ Drive ของไฟล์เพิ่งได้มา — เขียน Vault อีกรอบให้ ChatGPT/Codex เห็นด้วย
   requestVaultSync();
   for (const result of results) {
     if (result.status === "rejected") {

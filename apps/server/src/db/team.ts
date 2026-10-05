@@ -3,6 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 
 import { listAgents } from "../agents/registry.js";
 import { config } from "../config.js";
+import { lineActivityChannel } from "./routes.js";
 import { db } from "./client.js";
 import { modelUsage, taskEvents, tasks, teacherRecords } from "./schema.js";
 
@@ -369,7 +370,7 @@ export async function getIntegrationHealth(): Promise<LinkStatus[]> {
       key: "lineRoom",
       core: false,
       label: "ห้องรายงาน LINE",
-      on: Boolean(config.discord.channels.lineActivity),
+      on: Boolean(await lineActivityChannel()),
       note: "น้องมุดสังรายงานความเคลื่อนไหวของ LINE ไม่ได้",
       lastUsedAt: null,
     },

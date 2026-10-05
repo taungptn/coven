@@ -6,21 +6,21 @@ import type { AgentNoteRow, MonitoredDocumentRow, ProjectNoteRow } from "../db/s
 import { describeStaff, type StaffProfile } from "../db/staff.js";
 
 /**
- * Second Brain — ไฟล์ markdown ที่ ChatGPT / Codex บนคอมที่ทำงานอ่านแล้วรู้เรื่องเดียวกับเอเจ้นท์
+ * Vault — ไฟล์ markdown ที่ ChatGPT / Codex บนคอมที่ทำงานอ่านแล้วรู้เรื่องเดียวกับเอเจ้นท์
  *
  * ไฟล์นี้ประกอบเนื้อหาอย่างเดียว ไม่แตะฐานข้อมูลหรือ Drive — เทสต์ได้ฟรี (dev/test-vault.ts)
  *
  * **ทางเดียว:** ฐานข้อมูลคือตัวจริง ไฟล์พวกนี้เป็นสำเนาให้อ่าน แก้ใน Drive แล้วถูกเขียนทับ
  * ถ้าให้ระบบอ่านกลับ วันหนึ่งจะมีความจริงสองชุดที่ขัดกัน (เหตุผลเดียวกับที่ไม่ให้เอเจ้นท์จำข้อเท็จจริงเอง)
  *
- * **ห้ามมีผลงาน/เกียรติบัตร/รางวัลของครู** — เจ้าของระบบบอกชัดว่าไม่เกี่ยวกับ second brain
+ * **ห้ามมีผลงาน/เกียรติบัตร/รางวัลของครู** — เจ้าของระบบบอกชัดว่าไม่เกี่ยวกับ Vault
  * และ ChatGPT บัญชีงานส่งข้อมูลไปอยู่ใต้นโยบายขององค์กร ไม่ควรมีข้อมูลผลงานของคนอื่นปน
  *
  * ไม่ใส่เวลาที่เขียนลงในเนื้อไฟล์ — ไม่งั้นทุกไฟล์ "เปลี่ยน" ทุกครึ่งชั่วโมง แล้ว Drive for desktop
  * ดาวน์โหลดใหม่ทั้งชุดเปล่า ๆ เนื้อเปลี่ยนเมื่อข้อมูลเปลี่ยนจริงเท่านั้น (ดู planWrites)
  */
 
-export const VAULT_FOLDER_NAME = "Second Brain";
+export const VAULT_FOLDER_NAME = "Vault";
 
 export interface VaultFile {
   /** path ภายในโฟลเดอร์ เช่น "portfolio/2570-H1.md" — ชื่ออังกฤษ พิมพ์ใน Codex/เชลล์ได้ไม่สะดุด */
@@ -69,7 +69,7 @@ export function renderReadme(portfolioFiles: readonly string[]): VaultFile {
   return {
     path: "README.md",
     content: page(
-      "Second Brain — อ่านไฟล์นี้ก่อน",
+      "Vault — อ่านไฟล์นี้ก่อน",
       [
         "โฟลเดอร์นี้คือความรู้ของเจ้าของ (ครูคนหนึ่ง) ที่ระบบผู้ช่วย Coven เก็บไว้",
         "ใช้เป็นบริบทตอนช่วยเขียนหนังสือ รายงาน หรือคิดงาน — **อ่านอย่างเดียว**",

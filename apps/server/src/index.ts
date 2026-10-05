@@ -117,7 +117,7 @@ async function main(): Promise<void> {
 
   await startWorker();
 
-  // Second Brain: ตารางทุกครึ่งชั่วโมง + หนึ่งรอบหลังบูต (รอ Discord พร้อมก่อน ลิงก์เธรดจะได้ครบ)
+  // Vault: ตารางทุกครึ่งชั่วโมง + หนึ่งรอบหลังบูต (รอ Discord พร้อมก่อน ลิงก์เธรดจะได้ครบ)
   await scheduleVaultSync();
   requestVaultSync(30_000);
 

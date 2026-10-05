@@ -2880,6 +2880,8 @@ async function showAgents() {
         + '<option value="chat"' + (r.kind === "notices" ? "" : " selected") + ">ห้องคุย</option>"
         + '<option value="notices"' + (r.kind === "notices" ? " selected" : "")
         + ">ห้องแจ้งหนังสือ MyOffice</option>"
+        + '<option value="line"' + (r.kind === "line" ? " selected" : "")
+        + ">ห้องรายงาน LINE (น้องมุดสัง)</option>"
         + "</select></td><td>"
         + (r.isDefault
             ? '<span class="muted">ค่าตั้งต้น</span>'
