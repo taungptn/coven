@@ -54,12 +54,34 @@ const DEFAULT_PROMPT_WITH_FILES = "(ส่งมาแต่ไฟล์ ไม�
  * ตอนนี้ห้องเก็บประวัติของตัวเองเหมือนเธรด อยากแยกเรื่องค่อยแตกเธรดเอง
  * (แตกจาก Discord โดยตรง หรือสั่ง `/แยกเธรด`) — จ่ายค่าแยกเมื่อต้องการแยกจริง ๆ
  */
+/** ชื่อที่คนอ่าน log ออก — #ห้อง หรือ #ห้อง › เธรด */
+function placeName(message: Message): string {
+  const channel = message.channel;
+  if (!("name" in channel)) return channel.id;
+  if (channel.isThread()) return `#${channel.parent?.name ?? "?"} › ${channel.name}`;
+  return `#${channel.name}`;
+}
+
 export async function handleDiscordMessage(message: Message): Promise<void> {
   if (!config.discord.enabled) return;
   if (message.author.bot) return;
-  if (message.author.id !== config.discord.ownerId) return;
+  if (message.author.id !== config.discord.ownerId) {
+    /*
+     * จดไว้เมื่อมีคนอื่นพิมพ์ในห้องที่บอทฟัง — เคยมีข้อความหายเงียบแล้วไล่หาสาเหตุไม่ได้
+     * เพราะทุกทางที่ทิ้งข้อความไม่ทิ้งร่องรอยไว้เลย (ส่งจากบัญชีอื่นคือทางที่น่าสงสัยที่สุด)
+     */
+    if (message.inGuild() && (await isListened(message))) {
+      console.log(
+        `[discord] ไม่รับข้อความจาก ${message.author.tag} (${message.author.id}) ใน ${placeName(message)} — ไม่ใช่บัญชีเจ้าของระบบ`,
+      );
+    }
+    return;
+  }
   // DM ไม่รองรับ — ต้องอยู่ในเซิร์ฟเวอร์เท่านั้น (และ startThread ต้องการ guild)
-  if (!message.inGuild()) return;
+  if (!message.inGuild()) {
+    console.log("[discord] ไม่รับข้อความทาง DM — สั่งงานได้เฉพาะในห้องของเซิร์ฟเวอร์");
+    return;
+  }
 
   // ห้องที่บอทรับงาน มาจากตารางเส้นทาง (ห้องตั้งต้น + ห้องที่ผู้ดูแลเพิ่มเอง)
   // ห้องเฝ้าดูหนังสืออยู่ในนั้นด้วย เพื่อให้ถามต่อจากการแจ้งเตือนได้
@@ -85,7 +107,24 @@ export async function handleDiscordMessage(message: Message): Promise<void> {
    * ข้อความแรก งานจะเริ่มโดยไม่มีไฟล์ แล้วจ่ายค่าโมเดลไปกับข้อมูลครึ่งเดียว
    * รายละเอียดอยู่ที่ discord/inbox.ts
    */
+  if (!(await isListened(message))) {
+    console.log(`[discord] ไม่รับข้อความใน ${placeName(message)} — บอทไม่ได้ฟังห้องนี้ (เพิ่มได้ที่ /admin/agents)`);
+    return;
+  }
+  console.log(
+    `[discord] รับข้อความใน ${placeName(message)}` +
+      (message.attachments.size > 0 ? ` พร้อมไฟล์ ${message.attachments.size}` : ""),
+  );
   collectMessage(message);
+}
+
+/** ห้อง/เธรดนี้อยู่ในที่ที่บอทฟังไหม — เธรดนับตามห้องแม่ */
+async function isListened(message: Message): Promise<boolean> {
+  const accepted = await listenChannels();
+  const channel = message.channel;
+  return channel.isThread()
+    ? Boolean(channel.parentId && accepted.has(channel.parentId))
+    : accepted.has(channel.id);
 }
 
 /**
@@ -334,6 +373,11 @@ async function startTaskFromBurst(messages: Message[]): Promise<void> {
     input: input.length > 0 ? input : DEFAULT_PROMPT_WITH_FILES,
   });
 
+  console.log(
+    `[discord] สร้างงาน ${task.id.slice(0, 8)} ให้ ${agentId}` +
+      (sourceRef !== channel.id ? ` ในเธรด ${sourceRef}` : "") +
+      (attachments.length > 0 ? ` · ไฟล์ ${attachments.length}` : ""),
+  );
   await addTaskEvent(task.id, "queued", "รับงานจาก Discord", {
     channelId: channel.id,
     threadId: sourceRef,
