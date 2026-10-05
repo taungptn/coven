@@ -21,6 +21,7 @@ import {
   scoutPause,
 } from "../integrations/myoffice/guard.js";
 import { notifyTaskFailed, notifyTaskFinished } from "../notify/index.js";
+import { processPortfolioFiles } from "../portfolio/summarize.js";
 import { syncVault } from "../vault/sync.js";
 import {
   CHECK_MYOFFICE_QUEUE,
@@ -195,6 +196,10 @@ export async function startWorker(): Promise<void> {
   });
 
   await boss.work(SYNC_VAULT_QUEUE, async () => {
+    // ไฟล์พอร์ตที่ค้าง (อัป · ดัชนี · ชื่อ · ลบสำเนาบนเครื่อง) ตามเสร็จเองทุกครึ่งชั่วโมง
+    // ไม่ต้องรอมีคนจดรายการใหม่ — deploy กลางงานหรือ Drive ล่มชั่วคราวก็ไม่ค้างตลอดไป
+    // ไม่ให้ปลุก Vault เอง เพราะบรรทัดถัดไปเขียน Vault อยู่แล้ว
+    await processPortfolioFiles({ vaultSync: false });
     try {
       const result = await syncVault();
       if (result.written.length > 0) {

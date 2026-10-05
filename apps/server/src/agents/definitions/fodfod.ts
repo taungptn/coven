@@ -44,6 +44,8 @@ export const fodfod: AgentDefinition = {
     "log_work",
     "search_portfolio",
     "forget_work",
+    // เปิดไฟล์จริงเมื่อดัชนีตอบไม่ได้ — อ่านแยกทีละคำถาม เนื้อไฟล์ไม่ค้างในบทสนทนา (portfolio/ask.ts)
+    "ask_portfolio_files",
   ],
   // จำความชอบของเจ้าของระบบและวิธีรายงานที่ถูกใจ — เป็นตัวที่ต้องตัดสินใจ ไม่ใช่ตัวแปลงข้อมูล
   memory: true,

@@ -24,6 +24,7 @@ export const TOOL_NAMES = [
   "log_work",
   "search_portfolio",
   "forget_work",
+  "ask_portfolio_files",
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];
@@ -62,4 +63,8 @@ export const TOOL_INFO: Record<ToolName, ToolInfo> = {
   log_work: { label: "จดพอร์ตงานของเจ้าของระบบ (ส่วนตัว — ห้ามให้ตัวที่คุยกับครู)", writes: true },
   search_portfolio: { label: "ค้นพอร์ตงานของเจ้าของระบบ (ส่วนตัว — ห้ามให้ตัวที่คุยกับครู)", writes: false },
   forget_work: { label: "ซ่อนรายการในพอร์ตงาน (คืนได้)", writes: true },
+  ask_portfolio_files: {
+    label: "เปิดไฟล์ในพอร์ตงานมาตอบคำถาม (ส่วนตัว — ห้ามให้ตัวที่คุยกับครู · มีค่าอ่านไฟล์)",
+    writes: false,
+  },
 };

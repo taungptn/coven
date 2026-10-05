@@ -7,31 +7,38 @@
  *   ลบแล้วยังถูกนับ · หรือลบแล้วคืนไม่ได้
  *   รหัสตัวชี้วัดในโค้ดกับในไฟล์ที่โมเดลอ่านไม่ตรงกัน
  *   น้องมุดสัง (คุยกับครูทุกคน) ได้เครื่องมือพอร์ตไปด้วย
+ *   ชื่อไฟล์บน Drive แยกไม่ออกว่าไฟล์ไหนคืออะไร · ลบสำเนาบนเครื่องก่อนขึ้น Drive/ก่อนทำดัชนี
  *
  * รายการทดสอบลงวันที่ปี 1999 ทั้งหมด จึงไม่ปนกับของจริงบนเครื่องนี้ · ลบทิ้งทุกครั้ง
  *
  *   pnpm --filter @coven/server exec tsx src/dev/test-work-portfolio.ts
  */
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import { listAgents, requireAgent } from "../agents/registry.js";
 import { closeDb, db } from "../db/client.js";
 import {
+  adoptSharedCopies,
   addEntry,
   attachTaskFiles,
   checkIndicators,
   countByIndicator,
   entryLine,
   findEntryByPrefix,
+  findPortfolioFiles,
   getEntry,
   halfOf,
   isIsoDate,
+  localCopiesToDiscard,
+  markLocalCopyRemoved,
   markPortfolioFileUploaded,
+  pendingPortfolioLabels,
   pendingPortfolioSummaries,
   pendingPortfolioUploads,
   periodsAround,
   renderEntries,
   restoreEntry,
+  savePortfolioFileLabel,
   savePortfolioFileSummary,
   searchEntries,
   softDeleteEntry,
@@ -39,7 +46,8 @@ import {
   vpaIndicators,
 } from "../db/portfolio.js";
 import { createTask, deleteTask, listTaskFiles } from "../db/repo.js";
-import { portfolioEntries, taskFiles, type TaskRow } from "../db/schema.js";
+import { portfolioEntries, portfolioFiles, taskFiles, type TaskRow } from "../db/schema.js";
+import { cleanLabel, labelFromReply, parseIndexReply, portfolioDriveName } from "../portfolio/naming.js";
 import { buildToolsForAgent } from "../tools/registry.js";
 
 const results: Array<{ name: string; ok: boolean; detail: string }> = [];
@@ -49,7 +57,7 @@ const expect = (name: string, ok: boolean, detail: string): void => {
 
 const STAMP = Date.now();
 const TAG = `test-portfolio-${STAMP}`;
-const PORTFOLIO_TOOLS = ["log_work", "search_portfolio", "forget_work"];
+const PORTFOLIO_TOOLS = ["log_work", "search_portfolio", "forget_work", "ask_portfolio_files"];
 
 async function main(): Promise<void> {
   // ── ตัวชี้วัด ─────────────────────────────────────────────────
@@ -112,10 +120,73 @@ async function main(): Promise<void> {
     "",
   );
 
+  // ── ชื่อไฟล์บน Drive จากดัชนี ───────────────────────────────────
+  const reply = parseIndexReply(
+    "**ชื่อไฟล์:** ปพ5 จ32201/ภาษาจีน3.pdf\nรายงานผลการเรียน (ปพ.5) วิชา จ32201 ภาษาจีน 3 ชั้น ม.5/3\nนักเรียน 30 คน",
+  );
+  expect(
+    "แยกชื่อไฟล์ออกจากดัชนี · ตัด markdown กับนามสกุล · เว้นวรรคและทับเป็นขีด",
+    reply.label === "ปพ5-จ32201-ภาษาจีน3" &&
+      reply.summary === "รายงานผลการเรียน (ปพ.5) วิชา จ32201 ภาษาจีน 3 ชั้น ม.5/3\nนักเรียน 30 คน",
+    `${reply.label} | ${reply.summary.split("\n")[0]}`,
+  );
+  const noLabel = parseIndexReply("รูปกิจกรรมแข่งหุ่นยนต์");
+  expect(
+    "โมเดลลืมบรรทัดชื่อ → ชื่อเป็น null ให้ตั้งจากดัชนีทีหลัง ดัชนีไม่หาย",
+    noLabel.label === null && noLabel.summary === "รูปกิจกรรมแข่งหุ่นยนต์",
+    `${noLabel.label} | ${noLabel.summary}`,
+  );
+  const unreadable = parseIndexReply("ชื่อไฟล์: ไม่ทราบ\nอ่านไม่ออก");
+  expect(
+    "อ่านไม่ออก → ทั้งชื่อและดัชนีว่าง (ไม่วนลองซ้ำ)",
+    unreadable.label === "" && unreadable.summary === "",
+    JSON.stringify(unreadable),
+  );
+  expect(
+    "ชื่อจากคำตอบที่ขอแค่ชื่อ — มีหรือไม่มีคำนำหน้าก็ได้",
+    labelFromReply("ชื่อไฟล์: คำสั่ง กรรมการสอบ") === "คำสั่ง-กรรมการสอบ" &&
+      labelFromReply("\nเกียรติบัตร-วิทยากร\n") === "เกียรติบัตร-วิทยากร",
+    labelFromReply("ชื่อไฟล์: คำสั่ง กรรมการสอบ"),
+  );
+  expect(
+    "ชื่อยาวถูกตัดเป็นตัวอักษร ไม่เหลือขีดค้างท้าย",
+    Array.from(cleanLabel("ก".repeat(59) + " ข")).length <= 60 && !cleanLabel("ก".repeat(59) + " ข").endsWith("-"),
+    cleanLabel("ก".repeat(59) + " ข").slice(-3),
+  );
+  const named = portfolioDriveName({
+    happenedOn: "2026-10-05",
+    label: "ปพ5-จ32201-ภาษาจีน3",
+    title: "สรุปผลสัมฤทธิ์ 1/2569",
+    fileId: "abcd1234-0000",
+    extension: ".pdf",
+  });
+  const clash = portfolioDriveName({
+    happenedOn: "2026-10-05",
+    label: "ปพ5-จ32201-ภาษาจีน3",
+    title: "x",
+    fileId: "ffff9999-0000",
+    extension: ".pdf",
+    taken: new Set([named]),
+  });
+  const fallback = portfolioDriveName({
+    happenedOn: "2026-10-05",
+    label: "",
+    title: "สรุปผลสัมฤทธิ์ ภาคเรียนที่ 1/2569",
+    fileId: "abcd1234-0000",
+    extension: ".pdf",
+  });
+  expect(
+    "ชื่อบน Drive = วันที่-ชื่อจากดัชนี · ชนกันเติมรหัส · ไม่มีชื่อใช้ชื่อรายการ (ทับไม่ตัดหัวทิ้ง)",
+    named === "20261005-ปพ5-จ32201-ภาษาจีน3.pdf" &&
+      clash === "20261005-ปพ5-จ32201-ภาษาจีน3-ffff.pdf" &&
+      fallback === "20261005-สรุปผลสัมฤทธิ์-ภาคเรียนที่-1-2569-abcd1234.pdf",
+    `${named} · ${clash} · ${fallback}`,
+  );
+
   // ── สิทธิ์: ข้อมูลส่วนตัวของเจ้าของระบบ ──────────────────────────
   const fodfodTools = requireAgent("fodfod").allowedTools as readonly string[];
   expect(
-    "โฟ้ดโฟ้ดมีเครื่องมือพอร์ตครบสามตัว",
+    "โฟ้ดโฟ้ดมีเครื่องมือพอร์ตครบ",
     PORTFOLIO_TOOLS.every((tool) => fodfodTools.includes(tool)),
     fodfodTools.filter((tool) => PORTFOLIO_TOOLS.includes(tool)).join(","),
   );
@@ -268,9 +339,78 @@ async function main(): Promise<void> {
     );
     const withSummary = await getEntry(robot.id);
     expect(
-      "ผลค้นที่ส่งให้โมเดลมีดัชนีของไฟล์ติดไปด้วย",
-      withSummary ? renderEntries([withSummary]).includes("📎 IMG_0001.jpg — รูปกิจกรรม") : false,
-      withSummary ? renderEntries([withSummary]).split("\n")[1] ?? "" : "-",
+      "ผลค้นที่ส่งให้โมเดลมีดัชนีของไฟล์ และรหัสไฟล์ไว้เปิดไฟล์จริง",
+      withSummary && jpgFileId
+        ? renderEntries([withSummary]).includes(`📎 ไฟล์ \`${jpgFileId.slice(0, 8)}\` IMG_0001.jpg — รูปกิจกรรม`)
+        : false,
+      withSummary ? renderEntries([withSummary]).split("\n")[2] ?? "" : "-",
+    );
+
+    // ── ชื่อจากดัชนี · ลบสำเนาบนเครื่อง · ไฟล์ร่วม ───────────────────────
+    expect(
+      "มีดัชนีแต่ยังไม่มีชื่อ → อยู่ในคิวตั้งชื่อ (ไม่ต้องอ่านไฟล์ซ้ำ)",
+      (await pendingPortfolioLabels(500)).some((row) => row.id === jpgFileId),
+      "",
+    );
+    if (jpgFileId) await savePortfolioFileLabel(jpgFileId, "รูปกิจกรรม-แข่งหุ่นยนต์");
+    expect(
+      "ตั้งชื่อแล้วหลุดคิว",
+      !(await pendingPortfolioLabels(500)).some((row) => row.id === jpgFileId),
+      "",
+    );
+
+    const stored = await listTaskFiles(task.id);
+    const jpgTaskFile = stored.find((file) => file.filename === "IMG_0001.jpg")?.id ?? "";
+    const docxTaskFile = stored.find((file) => file.filename === "notes.docx")?.id ?? "";
+    const discardable = new Set((await localCopiesToDiscard()).map((row) => row.taskFileId));
+    expect(
+      "ลบสำเนาบนเครื่องได้เมื่อขึ้น Drive + ทำดัชนีแล้ว · ที่ยังไม่ขึ้น Drive ห้ามลบ",
+      discardable.has(jpgTaskFile) && !discardable.has(docxTaskFile),
+      `jpg ${discardable.has(jpgTaskFile)} · docx ${discardable.has(docxTaskFile)}`,
+    );
+
+    // รูปเดียวกันถูกผูกกับอีกรายการที่ยังไม่ขึ้น Drive → ห้ามลบ เพราะแถวนั้นยังต้องอัป
+    await attachTaskFiles(plc.id, [jpgTaskFile]);
+    expect(
+      "ไฟล์ที่มีอีกแถวรออัปอยู่ ยังลบจากเครื่องไม่ได้",
+      !(await localCopiesToDiscard()).some((row) => row.taskFileId === jpgTaskFile),
+      "",
+    );
+
+    // ถ้าลบไปก่อนแล้วค่อยถูกผูกเพิ่ม → แถวใหม่รับไฟล์บน Drive ตัวเดิมมาใช้ ไม่พยายามอัปไฟล์ที่ไม่มี
+    await markLocalCopyRemoved(jpgTaskFile);
+    await adoptSharedCopies();
+    const adopted = (await getEntry(plc.id))?.files[0];
+    expect(
+      "แถวใหม่ของไฟล์ที่ลบจากเครื่องแล้ว ใช้ไฟล์บน Drive ตัวเดิม + ดัชนีเดิม",
+      adopted?.driveUrl === "https://example.test/f" && adopted.summary?.startsWith("รูปกิจกรรม") === true,
+      `${adopted?.driveUrl} · ${adopted?.summary?.slice(0, 12)}`,
+    );
+    expect(
+      "ไม่ถูกนับซ้ำเป็นไฟล์ที่ต้องลบอีก",
+      !(await localCopiesToDiscard()).some((row) => row.taskFileId === jpgTaskFile),
+      "",
+    );
+
+    const byFile = await findPortfolioFiles([jpgFileId?.slice(0, 8) ?? "x"]);
+    const byEntry = await findPortfolioFiles([`\`${robot.id.slice(0, 8)}\``]);
+    expect(
+      "หาไฟล์จากรหัสไฟล์ หรือรหัสรายการ (ได้ทุกไฟล์ของรายการ) · รหัสมั่วไม่เจออะไร",
+      byFile.length === 1 &&
+        byEntry.length === 2 &&
+        (await findPortfolioFiles(["zz'; drop"])).length === 0,
+      `ไฟล์ ${byFile.length} · รายการ ${byEntry.length}`,
+    );
+
+    const docxRow = byEntry.find((row) => row.filename === "notes.docx");
+    if (docxRow) await savePortfolioFileSummary(docxRow.id, "", "ชื่อที่ไม่ควรติด");
+    const [docxAfter] = docxRow
+      ? await db.select({ label: portfolioFiles.label }).from(portfolioFiles).where(eq(portfolioFiles.id, docxRow.id))
+      : [];
+    expect(
+      "อ่านไม่ออก → ชื่อว่าง ใช้ชื่อสำรอง ไม่เข้าคิวตั้งชื่อ",
+      docxAfter?.label === "",
+      JSON.stringify(docxAfter),
     );
 
     const counts = await countByIndicator("1998-10-01", "1999-12-31");

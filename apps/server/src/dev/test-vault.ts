@@ -79,7 +79,15 @@ async function main(): Promise<void> {
         detail: "",
         indicators: ["1.8", "2.3"],
         tags: [],
-        files: [],
+        files: [
+          {
+            id: "33333333-0000-0000-0000-000000000000",
+            filename: "IMG_0001.jpg",
+            driveUrl: "https://example.test/f",
+            driveName: "20261003-รูปกิจกรรม-แข่งหุ่นยนต์.jpeg",
+            summary: "รูปนักเรียนถือถ้วยรางวัล",
+          },
+        ],
       },
       {
         id: "22222222-0000-0000-0000-000000000000",
@@ -99,6 +107,13 @@ async function main(): Promise<void> {
       half.content.includes("⬜ 1.1 ") &&
       half.path === "portfolio/2570-H1.md",
     half.path,
+  );
+  expect(
+    "ไฟล์พอร์ตบอกโฟลเดอร์ไฟล์จริง และใช้ชื่อบน Drive (Codex หาไฟล์บนคอมด้วยชื่อนี้)",
+    half.content.includes("`Files/ปีงบประมาณ 2570/ครึ่งปีแรก (1 ต.ค.–31 มี.ค.)/`") &&
+      half.content.includes("📎 20261003-รูปกิจกรรม-แข่งหุ่นยนต์.jpeg — รูปนักเรียน") &&
+      !half.content.includes("IMG_0001.jpg"),
+    half.content.split("\n").find((line) => line.includes("📎")) ?? "ไม่มีบรรทัดไฟล์",
   );
   expect(
     "มีหัว properties ให้เปิดใน Obsidian ได้ และเตือนว่าแก้แล้วถูกเขียนทับ",

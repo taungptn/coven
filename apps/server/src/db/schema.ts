@@ -796,6 +796,12 @@ export const portfolioFiles = pgTable(
     /** ไฟล์นี้เกี่ยวกับอะไร (ดัชนี) — null = ยังไม่สรุป · "" = อ่านไม่ได้ ไม่ต้องลองซ้ำ */
     summary: text("summary"),
     summarizedAt: timestamp("summarized_at", { withTimezone: true }),
+    /** ชื่อสั้นจากดัชนี ไว้ตั้งชื่อไฟล์บน Drive — null ยังไม่ได้ตั้ง · "" ตั้งไม่ได้ ใช้ชื่อสำรอง */
+    label: text("label"),
+    /** ชื่อที่ตั้งไว้บน Drive ตอนนี้ */
+    driveName: text("drive_name"),
+    /** ลบสำเนาบน VPS แล้ว — ไฟล์อยู่บน Drive ที่เดียว */
+    localRemovedAt: timestamp("local_removed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

@@ -272,6 +272,8 @@ export interface PortfolioFile {
   id: string;
   filename: string;
   driveUrl: string | null;
+  /** ชื่อบน Drive — ตั้งจากดัชนี มีความหมายกว่าชื่อตอนส่งมา (มักเป็น IMG_1234 หรือเลขรหัส) */
+  driveName: string | null;
   /** ดัชนีว่าไฟล์นี้เกี่ยวกับอะไร — null ยังไม่สรุป · "" อ่านไม่ได้ */
   summary: string | null;
 }
@@ -286,6 +288,7 @@ async function withFiles(rows: PortfolioEntryRow[]): Promise<PortfolioEntry[]> {
       id: portfolioFiles.id,
       filename: taskFiles.filename,
       driveUrl: portfolioFiles.driveUrl,
+      driveName: portfolioFiles.driveName,
       summary: portfolioFiles.summary,
     })
     .from(portfolioFiles)
@@ -297,7 +300,7 @@ async function withFiles(rows: PortfolioEntryRow[]): Promise<PortfolioEntry[]> {
     ...row,
     files: files
       .filter((file) => file.entryId === row.id)
-      .map(({ id, filename, driveUrl, summary }) => ({ id, filename, driveUrl, summary })),
+      .map(({ id, filename, driveUrl, driveName, summary }) => ({ id, filename, driveUrl, driveName, summary })),
   }));
 }
 
@@ -383,6 +386,7 @@ export async function pendingPortfolioUploads(limit = 10) {
       id: portfolioFiles.id,
       happenedOn: portfolioEntries.happenedOn,
       title: portfolioEntries.title,
+      label: portfolioFiles.label,
       filename: taskFiles.filename,
       mimeType: taskFiles.mimeType,
       storagePath: taskFiles.storagePath,
@@ -410,6 +414,7 @@ export async function pendingPortfolioSummaries(limit = 10) {
       mimeType: taskFiles.mimeType,
       sizeBytes: taskFiles.sizeBytes,
       storagePath: taskFiles.storagePath,
+      driveFileId: portfolioFiles.driveFileId,
     })
     .from(portfolioFiles)
     .innerJoin(portfolioEntries, eq(portfolioEntries.id, portfolioFiles.entryId))
@@ -428,22 +433,206 @@ export async function pendingPortfolioSummaries(limit = 10) {
     .limit(limit);
 }
 
-export async function savePortfolioFileSummary(id: string, summary: string): Promise<void> {
+/**
+ * label ไม่ส่ง = ไม่แตะ · อ่านไม่ออก (summary ว่าง) = ชื่อว่างด้วย ใช้ชื่อสำรอง ไม่ต้องตั้งซ้ำ
+ */
+export async function savePortfolioFileSummary(
+  id: string,
+  summary: string,
+  label?: string | null,
+): Promise<void> {
+  const nextLabel = summary === "" ? "" : label;
   await db
     .update(portfolioFiles)
-    .set({ summary, summarizedAt: new Date() })
+    .set({ summary, summarizedAt: new Date(), ...(nextLabel !== undefined ? { label: nextLabel } : {}) })
     .where(eq(portfolioFiles.id, id));
+}
+
+/**
+ * ไฟล์ที่มีดัชนีแล้วแต่ยังไม่มีชื่อ — ของที่สรุปไว้ก่อนมีการตั้งชื่อ หรือโมเดลลืมบรรทัดชื่อ
+ * ตั้งจากข้อความดัชนีได้เลย ไม่ต้องอ่านไฟล์ซ้ำ
+ */
+export async function pendingPortfolioLabels(limit = 20) {
+  return db
+    .select({
+      id: portfolioFiles.id,
+      summary: portfolioFiles.summary,
+      title: portfolioEntries.title,
+      sourceTaskId: portfolioEntries.sourceTaskId,
+    })
+    .from(portfolioFiles)
+    .innerJoin(portfolioEntries, eq(portfolioEntries.id, portfolioFiles.entryId))
+    .where(
+      and(
+        isNull(portfolioFiles.label),
+        isNotNull(portfolioFiles.summary),
+        sql`${portfolioFiles.summary} <> ''`,
+        isNull(portfolioEntries.deletedAt),
+      ),
+    )
+    .orderBy(asc(portfolioFiles.createdAt))
+    .limit(limit);
+}
+
+export async function savePortfolioFileLabel(id: string, label: string): Promise<void> {
+  await db.update(portfolioFiles).set({ label }).where(eq(portfolioFiles.id, id));
 }
 
 export async function markPortfolioFileUploaded(
   id: string,
   driveFileId: string,
   driveUrl: string,
+  driveName?: string,
 ): Promise<void> {
   await db
     .update(portfolioFiles)
-    .set({ driveFileId, driveUrl })
+    .set({ driveFileId, driveUrl, ...(driveName !== undefined ? { driveName } : {}) })
     .where(eq(portfolioFiles.id, id));
+}
+
+/**
+ * ไฟล์ที่ขึ้น Drive แล้วและรู้ชื่อที่ควรเป็นแล้ว (มีหรือไม่มีชื่อจากดัชนีก็ตัดสินแล้ว)
+ *
+ * ต้องเทียบทุกรอบเพราะการอัปกับการอ่านดัชนีรันคู่กัน — ไฟล์มักขึ้น Drive ก่อนได้ชื่อ
+ * แล้วค่อยเปลี่ยนชื่อตาม (id เดิม ลิงก์ไม่เปลี่ยน) · แก้วันที่ของรายการก็ทำให้ชื่อเปลี่ยนด้วย
+ */
+export async function portfolioFilesToName() {
+  return db
+    .select({
+      id: portfolioFiles.id,
+      driveFileId: portfolioFiles.driveFileId,
+      driveName: portfolioFiles.driveName,
+      label: portfolioFiles.label,
+      happenedOn: portfolioEntries.happenedOn,
+      title: portfolioEntries.title,
+      filename: taskFiles.filename,
+      mimeType: taskFiles.mimeType,
+    })
+    .from(portfolioFiles)
+    .innerJoin(portfolioEntries, eq(portfolioEntries.id, portfolioFiles.entryId))
+    .innerJoin(taskFiles, eq(taskFiles.id, portfolioFiles.taskFileId))
+    .where(
+      and(
+        isNotNull(portfolioFiles.driveFileId),
+        isNotNull(portfolioFiles.label),
+        isNull(portfolioEntries.deletedAt),
+      ),
+    )
+    .orderBy(asc(portfolioFiles.createdAt));
+}
+
+/** ชื่อบน Drive ที่ใช้อยู่ → id ไฟล์บน Drive — กันตั้งชื่อซ้ำกับไฟล์อื่น */
+export async function portfolioDriveNames(): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ name: portfolioFiles.driveName, driveFileId: portfolioFiles.driveFileId })
+    .from(portfolioFiles)
+    .where(and(isNotNull(portfolioFiles.driveName), isNotNull(portfolioFiles.driveFileId)));
+  return new Map(rows.map((row) => [row.name ?? "", row.driveFileId ?? ""]));
+}
+
+/** ทุกแถวที่ชี้ไฟล์เดียวกันบน Drive ได้ชื่อเดียวกัน */
+export async function setPortfolioDriveName(driveFileId: string, driveName: string): Promise<void> {
+  await db
+    .update(portfolioFiles)
+    .set({ driveName })
+    .where(eq(portfolioFiles.driveFileId, driveFileId));
+}
+
+/**
+ * แถวใหม่ที่ผูกไฟล์ซึ่งลบสำเนาบน VPS ไปแล้ว — ใช้ไฟล์บน Drive ตัวเดิมร่วมกัน
+ *
+ * เกิดได้เมื่อ log_work จดรายการที่สองในงานเดียวกันหลังจากไฟล์ขึ้น Drive และถูกลบจากเครื่องแล้ว
+ * (มันผูกไฟล์ทุกไฟล์ของงาน) ถ้าไม่รับช่วงจากแถวเดิม แถวใหม่จะพยายามอัปไฟล์ที่ไม่มีบนเครื่อง
+ * ล้มทุกรอบไปตลอด
+ */
+export async function adoptSharedCopies(): Promise<number> {
+  const result = await db.execute(sql`
+    UPDATE portfolio_files AS f SET
+      drive_file_id = s.drive_file_id,
+      drive_url = s.drive_url,
+      drive_name = s.drive_name,
+      summary = COALESCE(f.summary, s.summary),
+      summarized_at = COALESCE(f.summarized_at, s.summarized_at),
+      label = COALESCE(f.label, s.label),
+      local_removed_at = s.local_removed_at
+    FROM portfolio_files AS s
+    WHERE s.task_file_id = f.task_file_id
+      AND s.id <> f.id
+      AND f.drive_file_id IS NULL
+      AND s.drive_file_id IS NOT NULL
+      AND s.local_removed_at IS NOT NULL
+  `);
+  return result.rowCount ?? 0;
+}
+
+/**
+ * สำเนาบน VPS ที่ลบได้แล้ว — ทุกแถวที่ใช้ไฟล์นี้ขึ้น Drive แล้ว และอ่านทำดัชนีแล้ว
+ * (ชนิดที่ทำดัชนีไม่ได้ เช่น docx ไม่ต้องรอ)
+ *
+ * ต้องรอดัชนีเพราะตัวอ่านอ่านจากดิสก์ — ลบก่อนก็ต้องดาวน์โหลดกลับมาเสียเวลาเปล่า
+ * รายการที่ถูกซ่อนก่อนขึ้น Drive ไม่ถูกอัป สำเนาบนเครื่องจึงอยู่ต่อจนกว่าจะคืนรายการ
+ */
+export async function localCopiesToDiscard(): Promise<Array<{ taskFileId: string; storagePath: string }>> {
+  const rows = await db.execute<{ task_file_id: string; storage_path: string }>(sql`
+    SELECT tf.id AS task_file_id, tf.storage_path
+    FROM portfolio_files pf
+    JOIN task_files tf ON tf.id = pf.task_file_id
+    GROUP BY tf.id, tf.storage_path, tf.mime_type
+    HAVING bool_or(pf.local_removed_at IS NULL)
+      AND bool_and(pf.drive_file_id IS NOT NULL)
+      AND bool_and(
+        pf.summary IS NOT NULL
+        OR NOT (tf.mime_type = 'application/pdf' OR tf.mime_type LIKE 'image/%')
+      )
+  `);
+  return rows.rows.map((row) => ({ taskFileId: row.task_file_id, storagePath: row.storage_path }));
+}
+
+export async function markLocalCopyRemoved(taskFileId: string): Promise<void> {
+  await db
+    .update(portfolioFiles)
+    .set({ localRemovedAt: new Date() })
+    .where(eq(portfolioFiles.taskFileId, taskFileId));
+}
+
+/**
+ * ไฟล์ในพอร์ตจากรหัส — รับทั้งรหัสไฟล์และรหัสรายการ (ได้ทุกไฟล์ของรายการนั้น)
+ *
+ * โมเดลเห็นทั้งสองรหัสในผลค้นและหยิบสลับกันได้ง่าย รับทั้งคู่ดีกว่าตอบว่าหาไม่เจอ
+ */
+export async function findPortfolioFiles(codes: readonly string[], limit = 8) {
+  const keys = codes
+    .map((code) => code.replace(/[[\]`]/g, "").trim().toLowerCase())
+    .filter((key) => /^[0-9a-f-]{4,36}$/.test(key));
+  if (keys.length === 0) return [];
+  return db
+    .select({
+      id: portfolioFiles.id,
+      filename: taskFiles.filename,
+      mimeType: taskFiles.mimeType,
+      sizeBytes: taskFiles.sizeBytes,
+      storagePath: taskFiles.storagePath,
+      driveFileId: portfolioFiles.driveFileId,
+      driveName: portfolioFiles.driveName,
+      summary: portfolioFiles.summary,
+      title: portfolioEntries.title,
+    })
+    .from(portfolioFiles)
+    .innerJoin(portfolioEntries, eq(portfolioEntries.id, portfolioFiles.entryId))
+    .innerJoin(taskFiles, eq(taskFiles.id, portfolioFiles.taskFileId))
+    .where(
+      and(
+        isNull(portfolioEntries.deletedAt),
+        or(
+          ...keys.flatMap((key) => [
+            sql`${portfolioFiles.id}::text LIKE ${`${key}%`}`,
+            sql`${portfolioFiles.entryId}::text LIKE ${`${key}%`}`,
+          ]),
+        ),
+      ),
+    )
+    .orderBy(asc(portfolioFiles.createdAt))
+    .limit(limit);
 }
 
 // ── แสดงผล ────────────────────────────────────────────────────────
@@ -471,8 +660,12 @@ export function renderEntries(entries: readonly PortfolioEntry[]): string {
       }
       for (const file of entry.files) {
         // ดัชนีจากเนื้อในไฟล์จริง — ใช้เลือกหลักฐานตอนเขียนรายงาน ไม่ต้องเปิดไฟล์ทีละไฟล์
+        // รหัสไฟล์ไว้ส่งให้ ask_portfolio_files เมื่อดัชนีตอบไม่ได้ (คะแนนรายคน ข้อความในคำสั่ง)
         const about = file.summary ? ` — ${file.summary.replace(/\n/g, " ")}` : "";
-        lines.push(`  📎 ${file.filename}${about}${file.driveUrl ? ` ${file.driveUrl}` : ""}`);
+        const name = file.driveName ?? file.filename;
+        lines.push(
+          `  📎 ไฟล์ \`${file.id.slice(0, 8)}\` ${name}${about}${file.driveUrl ? ` ${file.driveUrl}` : ""}`,
+        );
       }
       return lines.join("\n");
     })

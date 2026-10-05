@@ -4,6 +4,8 @@ import type { Indicator, PortfolioEntry } from "../db/portfolio.js";
 import { halfLabel } from "../db/portfolio.js";
 import type { AgentNoteRow, MonitoredDocumentRow, ProjectNoteRow } from "../db/schema.js";
 import { describeStaff, type StaffProfile } from "../db/staff.js";
+import { fiscalYearFolderName } from "../integrations/drive/folders.js";
+import { PORTFOLIO_ROOT_NAME } from "../integrations/drive/portfolio.js";
 
 /**
  * Vault — ไฟล์ markdown ที่ ChatGPT / Codex บนคอมที่ทำงานอ่านแล้วรู้เรื่องเดียวกับเอเจ้นท์
@@ -79,8 +81,10 @@ export function renderReadme(portfolioFiles: readonly string[]): VaultFile {
         "- [school.md](school.md) — ข้อมูลโรงเรียน ผู้บริหาร ลำดับผู้รักษาการ หัวหน้าฝ่าย หัวหน้ากลุ่มสาระ",
         "- [staff.md](staff.md) — ทะเบียนบุคลากร: ชื่อเต็ม ตำแหน่ง วิทยฐานะ กลุ่มสาระ หน้าที่",
         "- [vpa-indicators.md](vpa-indicators.md) — ตัวชี้วัด วPA ๓ ด้าน ๑๕ ข้อ",
-        "- `portfolio/` — พอร์ตงานของเจ้าของ แยกไฟล์ตามครึ่งปีงบประมาณ:",
+        "- `portfolio/` — พอร์ตงานของเจ้าของ แยกไฟล์ตามครึ่งปีงบประมาณ (รายการ ตัวชี้วัด ดัชนีของไฟล์):",
         portfolio,
+        `- \`${PORTFOLIO_ROOT_NAME}/\` — ไฟล์หลักฐานตัวจริงของพอร์ต (PDF/รูป) แยกโฟลเดอร์ตามปีงบ/ครึ่งปี ` +
+          "ชื่อไฟล์ตรงกับที่อยู่หลัง 📎 ในไฟล์พอร์ต",
         "- [projects.md](projects.md) — โปรเจกต์ที่กำลังทำ และสิ่งที่ตกลงกันไว้",
         "- [myoffice-inbox.md](myoffice-inbox.md) — หนังสือราชการที่เข้ามาล่าสุด",
         "- [team-memory.md](team-memory.md) — วิธีทำงานและความชอบของเจ้าของ ที่ทีมเอเจ้นท์จำไว้",
@@ -90,7 +94,9 @@ export function renderReadme(portfolioFiles: readonly string[]): VaultFile {
         "- **ชื่อและตำแหน่งคนในเอกสาร ให้คัดจาก `staff.md` / `school.md` เท่านั้น** อย่าเดาหรือสะกดเอง",
         "- ครึ่งปีงบประมาณ: ครึ่งแรก ๑ ต.ค.–๓๑ มี.ค. · ครึ่งหลัง ๑ เม.ย.–๓๐ ก.ย. " +
           "(ปีงบ ๒๕๗๐ เริ่ม ๑ ต.ค. ๒๕๖๙)",
-        "- ลิงก์รูปในพอร์ตชี้ไปที่ Google Drive — เปิดได้ด้วยบัญชีเดียวกับที่เห็นโฟลเดอร์นี้",
+        "- หาหลักฐานจากดัชนีในไฟล์พอร์ตก่อน ดัชนีไม่มีคำตอบ (คะแนนรายคน ข้อความในคำสั่ง) " +
+          `ค่อยเปิดไฟล์จริงใน \`${PORTFOLIO_ROOT_NAME}/\` ตามชื่อหลัง 📎`,
+        "- ลิงก์ [เปิด] ในพอร์ตชี้ไปที่ Google Drive — เปิดได้ด้วยบัญชีเดียวกับที่เห็นโฟลเดอร์นี้",
         "- ลิงก์หนังสือ MyOffice ต้องล็อกอิน MyOffice ก่อน",
         "- ไฟล์อัปเดตเองเมื่อข้อมูลเปลี่ยน (ตรวจทุกครึ่งชั่วโมง และทันทีหลังจดพอร์ต)",
         "",
@@ -206,7 +212,8 @@ export function renderPortfolioHalf(args: {
     for (const file of entry.files) {
       const about = file.summary ? ` — ${file.summary.replace(/\n/g, " ")}` : "";
       const link = file.driveUrl ? ` ([เปิด](${file.driveUrl}))` : "";
-      lines.push(`- 📎 ${file.filename}${about}${link}`);
+      // ชื่อบน Drive ไม่ใช่ชื่อตอนส่งมา — Codex บนคอมหาไฟล์ในโฟลเดอร์ด้วยชื่อนี้
+      lines.push(`- 📎 ${file.driveName ?? file.filename}${about}${link}`);
     }
     return lines.join("\n");
   });
@@ -217,6 +224,9 @@ export function renderPortfolioHalf(args: {
       `พอร์ตงาน ปีงบ ${args.fiscalYear} ${halfLabel(args.half)}`,
       [
         `ช่วง ${args.from} ถึง ${args.to} · ${entries.length} รายการ`,
+        "",
+        // บอกที่อยู่เต็ม — โฟลเดอร์ครึ่งปีชื่อไทยมีวงเล็บกับขีด เดาเองพิมพ์ผิดง่าย
+        `ไฟล์หลักฐานของครึ่งปีนี้อยู่ที่ \`${PORTFOLIO_ROOT_NAME}/${fiscalYearFolderName(args.fiscalYear)}/${halfLabel(args.half)}/\` (ในโฟลเดอร์ Vault)`,
         "",
         "## ตัวชี้วัดที่มีแล้ว / ยังว่าง",
         "",

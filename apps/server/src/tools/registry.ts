@@ -2,6 +2,7 @@ import { makeAskAgent } from "./impl/ask-agent.js";
 import { makeDelegate } from "./impl/delegate.js";
 import { makeFindStaff } from "./impl/find-staff.js";
 import { makeForgetWork } from "./impl/forget-work.js";
+import { makeAskPortfolioFiles } from "./impl/ask-portfolio-files.js";
 import { makeListTaskFiles } from "./impl/list-task-files.js";
 import { makeLogWork } from "./impl/log-work.js";
 import { makeReadTaskFile } from "./impl/read-task-file.js";
@@ -29,7 +30,8 @@ export type BuiltTool =
   | Awaited<ReturnType<typeof makeSaveCertificateDraft>>
   | Awaited<ReturnType<typeof makeLogWork>>
   | Awaited<ReturnType<typeof makeSearchPortfolio>>
-  | ReturnType<typeof makeForgetWork>;
+  | ReturnType<typeof makeForgetWork>
+  | ReturnType<typeof makeAskPortfolioFiles>;
 
 // บาง tool ต้องอ่านฐานข้อมูลตอนสร้าง (เช่นแนบรายชื่อชนิดกิจกรรมปัจจุบัน)
 const FACTORIES: Record<
@@ -50,6 +52,7 @@ const FACTORIES: Record<
   log_work: makeLogWork,
   search_portfolio: makeSearchPortfolio,
   forget_work: makeForgetWork,
+  ask_portfolio_files: makeAskPortfolioFiles,
 };
 
 /**
