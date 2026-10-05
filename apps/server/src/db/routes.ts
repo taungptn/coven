@@ -59,6 +59,7 @@ function toKind(value: string): RouteKind {
 interface CachedRoute {
   agentId: string;
   kind: RouteKind;
+  autoThread: boolean;
 }
 
 let cache: Map<string, CachedRoute> | undefined;
@@ -70,12 +71,13 @@ async function load(): Promise<Map<string, CachedRoute>> {
       channelId: agentRoutes.channelId,
       agentId: agentRoutes.agentId,
       kind: agentRoutes.kind,
+      autoThread: agentRoutes.autoThread,
     })
     .from(agentRoutes);
   cache = new Map(
     rows.map((row) => [
       row.channelId,
-      { agentId: row.agentId, kind: toKind(row.kind) },
+      { agentId: row.agentId, kind: toKind(row.kind), autoThread: row.autoThread },
     ]),
   );
   return cache;
@@ -181,13 +183,28 @@ export async function lineActivityChannel(): Promise<string | undefined> {
   return config.discord.channels.lineActivity;
 }
 
+/** ห้องนี้ตั้งให้แตกเธรดทุกเรื่องไหม — อ่านไม่ได้ถือว่าไม่แตก (พฤติกรรมเดิม) */
+export async function routeAutoThread(channelId: string): Promise<boolean> {
+  try {
+    return (await load()).get(channelId)?.autoThread === true;
+  } catch {
+    return false;
+  }
+}
+
 export interface RouteRow {
   channelId: string;
   label: string | null;
   agentId: string;
   kind: RouteKind;
+  autoThread: boolean;
   /** true = ยังเป็นค่าตั้งต้น ยังไม่เคยถูกแก้ */
   isDefault: boolean;
+  /**
+   * มาจาก .env — ลบจากหน้าเว็บไม่ได้ ("คืนค่าเดิม" คือกลับไปค่าใน .env)
+   * แถวที่ผู้ดูแลเพิ่มเองเป็น false — ลบแถวคือเอาห้องออก บอทเลิกฟัง
+   */
+  fromEnv: boolean;
   defaultAgentId: string;
 }
 
@@ -204,7 +221,9 @@ export async function listRoutes(): Promise<RouteRow[]> {
       agentId: preset.agentId,
       kind:
         preset.channelId === config.discord.channels.webMonitor ? "notices" : "chat",
+      autoThread: false,
       isDefault: true,
+      fromEnv: true,
       defaultAgentId: preset.agentId,
     });
   }
@@ -216,7 +235,9 @@ export async function listRoutes(): Promise<RouteRow[]> {
       label: row.label ?? preset?.label ?? null,
       agentId: row.agentId,
       kind: toKind(row.kind),
+      autoThread: row.autoThread,
       isDefault: false,
+      fromEnv: Boolean(preset),
       // ห้องที่ผู้ดูแลเพิ่มเอง ไม่มีค่าตั้งต้นของตัวเอง — คืนค่าเดิมคือกลับไปหาโฟ้ดโฟ้ด
       defaultAgentId: preset?.defaultAgentId ?? DEFAULT_AGENT_ID,
     });
@@ -236,6 +257,7 @@ export async function setRoute(
   agentId: string,
   label?: string | null,
   kind?: RouteKind,
+  autoThread?: boolean,
 ): Promise<void> {
   await db.transaction(async (tx) => {
     /*
@@ -252,13 +274,21 @@ export async function setRoute(
     }
     await tx
       .insert(agentRoutes)
-      .values({ channelId, agentId, label: label ?? null, kind: kind ?? "chat" })
+      .values({
+        channelId,
+        agentId,
+        label: label ?? null,
+        kind: kind ?? "chat",
+        autoThread: autoThread ?? false,
+      })
       .onConflictDoUpdate({
         target: agentRoutes.channelId,
         set: {
           agentId,
           label: label ?? null,
           ...(kind ? { kind } : {}),
+          // ไม่ส่งมา = คงค่าเดิม — เปลี่ยนเจ้าของห้องไม่ควรปิดการแตกเธรดไปด้วย
+          ...(autoThread !== undefined ? { autoThread } : {}),
           updatedAt: new Date(),
         },
       });

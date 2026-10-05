@@ -20,6 +20,7 @@ import {
   listRoutes,
   noticeChannel,
   resetRoute,
+  routeAutoThread,
   setRoute,
 } from "../db/routes.js";
 import type { MonitoredDocumentRow } from "../db/schema.js";
@@ -115,6 +116,11 @@ async function main(): Promise<void> {
     "@ กลางประโยคเป็นการพูดถึง ไม่ใช่การเรียก",
     who("เดี๋ยวให้ @กุ้บกิ้บ ดูต่อ") === "-",
     who("เดี๋ยวให้ @กุ้บกิ้บ ดูต่อ"),
+  );
+  expect(
+    "reply รายงานของน้องมุดสัง → ไปหาเจ้าของห้อง ไม่ถูกปฏิเสธ (คุยเรื่องรายงาน ไม่ใช่เรียกมุดสัง)",
+    who("ใบนี้ชื่อผิด", "moodsan") === "-",
+    who("ใบนี้ชื่อผิด", "moodsan"),
   );
   expect(
     "เรียกน้องมุดสัง → ถูกปฏิเสธพร้อมบอกว่าเป็นใคร ไม่ใช่เงียบ",
@@ -416,6 +422,23 @@ async function main(): Promise<void> {
     );
     await setRoute(ROOM_C, "fodfod", "ห้องทดสอบ C", "line");
     const lineRows = (await listRoutes()).filter((row) => row.kind === "line");
+
+    // แตกเธรดทุกเรื่อง — ตั้งรายห้อง และไม่หายเมื่อเปลี่ยนเจ้าของหรือชนิดห้อง
+    await setRoute(ROOM_B, "fodfod", "ห้องทดสอบ B", undefined, true);
+    const autoOn = await routeAutoThread(ROOM_B);
+    await setRoute(ROOM_B, "gubgib", "ห้องทดสอบ B", "notices");
+    const autoKept = await routeAutoThread(ROOM_B);
+    expect(
+      "แตกเธรดทุกเรื่องตั้งรายห้องได้ · เปลี่ยนเจ้าของ/ชนิดห้องแล้วยังเปิดอยู่ · ห้องอื่นไม่โดน",
+      autoOn && autoKept && !(await routeAutoThread(ROOM_C)),
+      `เปิด=${autoOn} · หลังเปลี่ยน=${autoKept}`,
+    );
+    const added = (await listRoutes()).find((row) => row.channelId === ROOM_B);
+    expect(
+      "ห้องที่เพิ่มเองไม่ใช่ของ .env — ปุ่มคือ \"เอาออก\" ไม่ใช่ \"คืนค่าเดิม\"",
+      added?.fromEnv === false,
+      `fromEnv=${added?.fromEnv}`,
+    );
     expect(
       "ห้องรายงาน LINE มีได้ห้องเดียว — ตั้งห้องใหม่แล้วห้องเก่ากลับเป็นห้องคุย",
       lineRows.length === 1 && lineRows[0]?.channelId === ROOM_C,
@@ -426,7 +449,7 @@ async function main(): Promise<void> {
     await resetRoute(ROOM_B);
     await resetRoute(ROOM_C);
     for (const row of before) {
-      await setRoute(row.channelId, row.agentId, row.label, row.kind);
+      await setRoute(row.channelId, row.agentId, row.label, row.kind, row.autoThread);
     }
   }
 

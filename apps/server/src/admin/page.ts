@@ -2882,10 +2882,23 @@ async function showAgents() {
         + ">ห้องแจ้งหนังสือ MyOffice</option>"
         + '<option value="line"' + (r.kind === "line" ? " selected" : "")
         + ">ห้องรายงาน LINE (น้องมุดสัง)</option>"
-        + "</select></td><td>"
+        + "</select>"
+        /*
+         * ห้องทำงานแตกเธรดทุกเรื่อง ห้องคุยเล่นไม่แตก — เลือกรายห้อง
+         * (เคยแตกทุกห้องแล้วคุยต่อในห้องไม่ได้เลย จึงให้เลือก ไม่บังคับทั้งระบบ)
+         */
+        + '<label class="muted" style="display:block;margin-top:6px">'
+        + '<input type="checkbox" data-autothread="' + esc(r.channelId) + '"'
+        + (r.autoThread ? " checked" : "") + "> แตกเธรดทุกเรื่อง</label>"
+        + "</td><td>"
+        /*
+         * ห้องที่เพิ่มเองไม่มีค่าเดิมให้คืน — ลบแถว = เอาห้องออก บอทเลิกฟัง
+         * ป้าย "คืนค่าเดิม" ทำให้เจ้าของระบบคิดว่าไม่มีทางลบห้อง (ถามมาแล้วจริง)
+         */
         + (r.isDefault
-            ? '<span class="muted">ค่าตั้งต้น</span>'
-            : '<button class="btn ghost sm" data-unroute="' + esc(r.channelId) + '">คืนค่าเดิม</button>')
+            ? '<span class="muted">มาจาก .env</span>'
+            : '<button class="btn ghost sm" data-unroute="' + esc(r.channelId) + '">'
+              + (r.fromEnv ? "คืนค่าเดิม" : "เอาออก") + "</button>")
         + "</td></tr>").join("")
     + "</tbody></table>"
     + '<div class="bar" style="margin-top:10px">'
@@ -2939,6 +2952,20 @@ async function showAgents() {
           agentId: row ? row.agentId : routing.agents[0].id,
           label: row ? row.label : null,
           kind: sel.value,
+        }),
+      });
+      showAgents();
+    };
+
+  for (const box of document.querySelectorAll("[data-autothread]"))
+    box.onchange = async () => {
+      const row = routing.routes.find((r) => r.channelId === box.dataset.autothread);
+      await api("/routes/" + encodeURIComponent(box.dataset.autothread), {
+        method: "PATCH",
+        body: JSON.stringify({
+          agentId: row ? row.agentId : routing.agents[0].id,
+          label: row ? row.label : null,
+          autoThread: box.checked,
         }),
       });
       showAgents();

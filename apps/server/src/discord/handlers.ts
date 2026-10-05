@@ -1,4 +1,4 @@
-import { MessageReferenceType, type Message } from "discord.js";
+import { MessageReferenceType, ThreadAutoArchiveDuration, type Message } from "discord.js";
 
 import {
   DEFAULT_AGENT_ID,
@@ -13,6 +13,8 @@ import {
   explicitRoute,
   listenChannels,
   resolveAgentForChannel,
+  routeAutoThread,
+  setRoute,
 } from "../db/routes.js";
 import { enqueueTask } from "../queue/index.js";
 import { handleAdminCommand } from "./admin-commands.js";
@@ -26,6 +28,7 @@ import {
   resolveAddressee,
   type Addressee,
 } from "./addressing.js";
+import { workThreadName } from "./notify.js";
 import { agentForUser, reactAs } from "./voices.js";
 
 /**
@@ -117,21 +120,46 @@ function forwardedAttachments(row: Message) {
  * (บอทหลักพูดแทนตัวที่ยังไม่มีบัญชี) ถ้าไม่มีป้ายก็คือโฟ้ดโฟ้ดเอง
  * ข้อความของคน (รวมของตัวเอง) = ไม่ได้เรียกใคร
  */
-async function repliedAgent(row: Message): Promise<string | undefined> {
+async function referencedMessage(row: Message): Promise<Message | undefined> {
   // แชร์ต่อ (forward) ก็มี reference เหมือนกัน แต่ไม่ใช่การตอบใคร
   if (!row.reference?.messageId || row.reference.type !== MessageReferenceType.Default) {
     return undefined;
   }
-  try {
-    const ref = await row.fetchReference();
-    if (ref.webhookId) return matchAgentName(ref.author.username)?.id;
-    const owner = agentForUser(ref.author.id);
-    if (owner === DEFAULT_AGENT_ID) return agentFromLabel(ref.content) ?? owner;
-    return owner;
-  } catch {
-    // ข้อความต้นทางถูกลบไปแล้ว — ถือว่าไม่ได้เรียกใคร ปล่อยไปตามเส้นทางปกติ
-    return undefined;
+  // ข้อความต้นทางถูกลบไปแล้ว — ถือว่าไม่ได้ตอบใคร ปล่อยไปตามเส้นทางปกติ
+  return row.fetchReference().catch(() => undefined);
+}
+
+function agentOfMessage(ref: Message): string | undefined {
+  if (ref.webhookId) return matchAgentName(ref.author.username)?.id;
+  const owner = agentForUser(ref.author.id);
+  if (owner === DEFAULT_AGENT_ID) return agentFromLabel(ref.content) ?? owner;
+  return owner;
+}
+
+async function repliedAgent(row: Message): Promise<string | undefined> {
+  const ref = await referencedMessage(row);
+  return ref ? agentOfMessage(ref) : undefined;
+}
+
+/**
+ * ตอบรายงานของน้องมุดสัง — แนบเนื้อรายงานไปเป็นบริบทให้เจ้าของห้อง
+ *
+ * ไม่งั้นโฟ้ดโฟ้ดเห็นแค่ "ใบนี้ชื่อผิด" โดยไม่รู้ว่าใบไหน ต้องถามกลับ (ซึ่งมีราคา)
+ */
+async function internalReplyContext(messages: Message[]): Promise<string | undefined> {
+  for (const row of messages) {
+    const ref = await referencedMessage(row);
+    if (!ref) continue;
+    const agentId = agentOfMessage(ref);
+    const agent = agentId ? getAgent(agentId) : undefined;
+    if (!agent?.internalOnly) continue;
+    const quoted = ref.content
+      .split("\n")
+      .map((line) => `> ${line.replace(/^>\s?/, "")}`)
+      .join("\n");
+    return `[ตอบรายงานของ${agent.name}]\n${quoted}`;
   }
+  return undefined;
 }
 
 /** ชุดข้อความนี้เรียกใคร — ข้อความแรกที่มีสัญญาณชนะ (ดูกฎที่ discord/addressing.ts) */
@@ -236,9 +264,11 @@ async function startTaskFromBurst(messages: Message[]): Promise<void> {
     return;
   }
 
+  const replyContext = forcePortfolio ? undefined : await internalReplyContext(messages);
+  const body = replyContext ? `${replyContext}\n${said}` : said;
   const input = forcePortfolio
     ? `${PORTFOLIO_MARKER}\n${said || "(ส่งมาแต่ไฟล์ ไม่มีคำอธิบาย)"}`
-    : said;
+    : body;
 
   /*
    * ใครรับงาน: ตัวที่ถูกเรียก (@ · reply · `@ชื่อ`) → เส้นทางของเธรด → เส้นทางของห้อง
@@ -263,16 +293,43 @@ async function startTaskFromBurst(messages: Message[]): Promise<void> {
     return;
   }
 
-  const agentId =
-    addressee?.agentId ??
-    threadAgentId ??
-    (await resolveAgentForChannel(routeChannelId));
+  const roomOwner = await resolveAgentForChannel(routeChannelId);
+  const agentId = addressee?.agentId ?? threadAgentId ?? roomOwner;
+
+  /*
+   * ห้องที่ตั้ง "แตกเธรดทุกเรื่อง" (ห้องทำงาน เช่น #office) — เรื่องใหม่ในห้องเปิดเธรดของตัวเอง
+   *
+   * เคยแตกเธรดทุกข้อความทุกห้อง แล้วเลิกเพราะคุยเล่น/ถามต่อในห้องไม่ได้เลย ตอนนี้เจ้าของระบบ
+   * แยกห้องคุยเล่น (#lobby) ไว้ต่างหาก จึงให้ห้องทำงานแตกเธรดได้โดยไม่เสียอะไร —
+   * เธรดคือกล่องโปรเจกต์ จำบันทึกไว้จนกว่าจะ `/ปิด` และงานแต่ละเรื่องไม่ปนกันในห้อง
+   *
+   * `/ฟ` ไม่แตก — จดพอร์ตตอบบรรทัดเดียว เธรดละรายการมีแต่รก
+   * เปิดเธรดไม่ได้ (สิทธิ์ไม่พอ) ก็ตอบในห้องตามเดิม งานไม่หาย
+   */
+  let replyToId: string | null = first.id;
+  if (!channel.isThread() && !forcePortfolio && (await routeAutoThread(channel.id))) {
+    const name = workThreadName(undefined, said || attachments[0]?.name || "เรื่องใหม่");
+    const thread = await first
+      .startThread({ name, autoArchiveDuration: ThreadAutoArchiveDuration.OneDay })
+      .catch((error: unknown) => {
+        console.error("[discord] แตกเธรดอัตโนมัติไม่สำเร็จ ตอบในห้องแทน:", error);
+        return undefined;
+      });
+    if (thread) {
+      sourceRef = thread.id;
+      // หัวเธรดอยู่ในห้องแม่ คนละช่องกับเธรด — reply ข้ามช่องไม่ได้
+      replyToId = null;
+      await ensureProject(thread.id, name);
+      // เรียก @กุ้บกิ้บ มาตั้งแต่ข้อความแรก = เธรดนี้เป็นของกุ้บกิ้บ พิมพ์ต่อไม่ต้อง @ ซ้ำ
+      if (agentId !== roomOwner) await setRoute(thread.id, agentId, name);
+    }
+  }
 
   const task = await createTask({
     source: "discord",
     sourceRef,
     // ตอบใต้ข้อความ **แรก** ของชุด — จุดที่ผู้ใช้เริ่มเรื่องนี้ ไม่ใช่ไฟล์ใบสุดท้าย
-    sourceMessageId: first.id,
+    sourceMessageId: replyToId,
     agentId,
     input: input.length > 0 ? input : DEFAULT_PROMPT_WITH_FILES,
   });

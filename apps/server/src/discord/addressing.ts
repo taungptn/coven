@@ -53,7 +53,13 @@ export function resolveAddressee(
   }
 
   if (signals.repliedAgentId) {
-    return toAddressee(agentById(signals.repliedAgentId));
+    const replied = agentById(signals.repliedAgentId);
+    /*
+     * reply รายงานของตัวที่รับงานใน Discord ไม่ได้ (น้องมุดสัง) = คุยกับเจ้าของห้องเรื่องรายงานนั้น
+     * ไม่ใช่เรียกมุดสัง — เดิมได้คำปฏิเสธกลับมาเฉย ๆ ทั้งที่เจ้าของระบบแค่อยากถามหรือขอแก้ใบนั้น
+     * (พิมพ์ `@น้องมุดสัง` ตรง ๆ ยังถูกปฏิเสธเหมือนเดิม — อันนั้นคือการเรียกจริง)
+     */
+    if (replied && !replied.internalOnly) return toAddressee(replied);
   }
 
   /*

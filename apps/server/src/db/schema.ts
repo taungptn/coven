@@ -246,6 +246,8 @@ export const agentRoutes = pgTable("agent_routes", {
   label: text("label"),
   /** "chat" = ห้องคุย · "notices" = ห้องแจ้งหนังสือใหม่จาก MyOffice (มีได้ห้องเดียว) */
   kind: text("kind").notNull().default("chat"),
+  /** ข้อความเรื่องใหม่ในห้องนี้เปิดเธรดของตัวเองอัตโนมัติ (ห้องทำงาน) */
+  autoThread: boolean("auto_thread").notNull().default(false),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
