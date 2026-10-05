@@ -11,6 +11,7 @@ import { hasApiKey } from "./model/router.js";
 import {
   enqueueTask,
   scheduleMyOfficeCheck,
+  scheduleVaultSync,
   startQueue,
   stopQueue,
   unscheduleMyOfficeCheck,
@@ -18,6 +19,7 @@ import {
 import { startWorker } from "./queue/worker.js";
 import { ensureGalleryRoot } from "./integrations/drive/folders.js";
 import { scoutPause } from "./integrations/myoffice/guard.js";
+import { requestVaultSync } from "./vault/sync.js";
 
 /**
  * เตือนเมื่อตั้งค่าไว้ครึ่ง ๆ กลาง ๆ
@@ -114,6 +116,10 @@ async function main(): Promise<void> {
   }
 
   await startWorker();
+
+  // Second Brain: ตารางทุกครึ่งชั่วโมง + หนึ่งรอบหลังบูต (รอ Discord พร้อมก่อน ลิงก์เธรดจะได้ครบ)
+  await scheduleVaultSync();
+  requestVaultSync(30_000);
 
   const paused = config.myoffice.enabled ? await scoutPause() : undefined;
   if (paused) {

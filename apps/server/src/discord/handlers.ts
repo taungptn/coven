@@ -22,12 +22,19 @@ import {
   agentFromLabel,
   humanizeMentions,
   mentionedUserIds,
+  portfolioCommand,
   resolveAddressee,
   type Addressee,
 } from "./addressing.js";
 import { agentForUser, reactAs } from "./voices.js";
 
-const DEFAULT_PROMPT_WITH_FILES = "ช่วยดูไฟล์ที่แนบมาให้หน่อย";
+/**
+ * โจทย์แทนเมื่อส่งมาแต่ไฟล์ — **เป็นกลาง** ไม่ใช่คำขอ
+ *
+ * เดิมเขียนว่า "ช่วยดูไฟล์ที่แนบมาให้หน่อย" ซึ่งอ่านแล้วเป็นการสั่งงาน เอเจ้นท์จึงลงมือทำทั้งที่
+ * เจ้าของระบบอาจแค่ส่งมาเก็บเข้าพอร์ต — ให้บอกตรง ๆ ว่าไม่มีข้อความ แล้วสกิลสั่งให้ถามก่อน
+ */
+const DEFAULT_PROMPT_WITH_FILES = "(ส่งมาแต่ไฟล์ ไม่มีข้อความ)";
 
 /**
  * รับข้อความจาก Discord แล้วแปลงเป็น task
@@ -146,6 +153,20 @@ async function addresseeOf(messages: Message[]): Promise<Addressee | undefined> 
   return undefined;
 }
 
+/**
+ * ป้ายกำกับต้นโจทย์ของ `/ฟ` — สกิลของโฟ้ดโฟ้ดสั่งให้เห็นป้ายนี้แล้วเรียก log_work เท่านั้น
+ * อยู่ในเนื้อโจทย์ (ไม่ใช่ช่องแยก) เพราะต้องไปกับประวัติด้วย ตาถัดไปจะได้รู้ว่าตานี้ทำอะไร
+ */
+export const PORTFOLIO_MARKER = "[/ฟ] เจ้าของระบบสั่งจดลงพอร์ตงาน — จดด้วย log_work เท่านั้น ไม่ต้องตีความเป็นงานให้ทำ";
+
+/** เอเจ้นท์ที่ถือกุญแจจดพอร์ต — หาจากสิทธิ์ ไม่ฝังชื่อ ย้ายกุญแจไปตัวอื่นวันหน้าก็ยังถูก */
+function portfolioKeeper(): Addressee | undefined {
+  const keeper = listAgents().find((agent) =>
+    (agent.allowedTools as readonly string[]).includes("log_work"),
+  );
+  return keeper ? { kind: "agent", agentId: keeper.id } : undefined;
+}
+
 /** งานหนึ่งใบต่อหนึ่งชุดข้อความ — เรียกจาก inbox.ts เมื่อผู้ใช้พิมพ์จบแล้ว */
 async function startTaskFromBurst(messages: Message[]): Promise<void> {
   const first = messages[0];
@@ -187,18 +208,37 @@ async function startTaskFromBurst(messages: Message[]): Promise<void> {
     return;
   }
 
+  /*
+   * `/ฟ` ข้อความไหนก็ได้ในชุด = สั่งจดลงพอร์ตแน่นอน (ดู portfolioCommand)
+   *
+   * ลากไฟล์มาวางหลังพิมพ์ `/ฟ` ก็ยังเป็นงานเดียวกัน เพราะรวมทั้งชุดก่อนตัดสิน
+   * ตัดคำสั่งออกจากเนื้อ แล้วติดป้ายกำกับไว้ต้นโจทย์ให้โฟ้ดโฟ้ดรู้ว่าห้ามตีความเป็นงานอื่น
+   */
+  let forcePortfolio = false;
+  const texts = messages.map((row) => {
+    const parsed = portfolioCommand(messageText(row));
+    if (parsed.matched) forcePortfolio = true;
+    return humanizeMentions(parsed.rest, agentForUser, (id) => getAgent(id)?.name);
+  });
+
   // ทุกข้อความในชุดต่อกันเป็นโจทย์เดียว ไฟล์จากทุกข้อความรวมเป็นกองเดียว
-  const input = messages
-    .map((row) =>
-      humanizeMentions(messageText(row), agentForUser, (id) => getAgent(id)?.name),
-    )
-    .filter((text) => text.length > 0)
-    .join("\n");
+  const said = texts.filter((text) => text.length > 0).join("\n");
   const attachments = messages.flatMap((row) => [
     ...row.attachments.values(),
     ...forwardedAttachments(row),
   ]);
-  if (input.length === 0 && attachments.length === 0) return;
+  if (said.length === 0 && attachments.length === 0) {
+    if (forcePortfolio) {
+      await first
+        .reply("ใช้แบบนี้ครับ: `/ฟ อบรม PLC 3 ต.ค.` แล้วแนบรูปหรือไฟล์มาด้วยก็ได้")
+        .catch(() => undefined);
+    }
+    return;
+  }
+
+  const input = forcePortfolio
+    ? `${PORTFOLIO_MARKER}\n${said || "(ส่งมาแต่ไฟล์ ไม่มีคำอธิบาย)"}`
+    : said;
 
   /*
    * ใครรับงาน: ตัวที่ถูกเรียก (@ · reply · `@ชื่อ`) → เส้นทางของเธรด → เส้นทางของห้อง
@@ -206,7 +246,10 @@ async function startTaskFromBurst(messages: Message[]): Promise<void> {
    * การเรียกมีผลกับชุดข้อความนี้ชุดเดียว ไม่เปลี่ยนเจ้าของห้องหรือเธรด — ข้อความถัดไป
    * ที่ไม่ได้เรียกใครก็กลับไปหาเจ้าของที่ตรงนั้นเหมือนเดิม (เหตุผลอยู่ที่ discord/addressing.ts)
    */
-  const addressee = await addresseeOf(messages);
+  // `/ฟ` ไปหาตัวที่จดพอร์ตได้เสมอ ไม่ว่าจะพิมพ์ในห้องหรือเธรดของใคร — มีแค่โฟ้ดโฟ้ดที่ถือกุญแจนี้
+  const addressee = forcePortfolio
+    ? portfolioKeeper()
+    : await addresseeOf(messages);
   if (addressee?.kind === "refused") {
     const names = listAgents()
       .filter((agent) => !agent.internalOnly)

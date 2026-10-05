@@ -14,6 +14,7 @@ import {
 } from "../../db/portfolio.js";
 import { listTaskFiles } from "../../db/repo.js";
 import { processPortfolioFiles } from "../../portfolio/summarize.js";
+import { requestVaultSync } from "../../vault/sync.js";
 import type { ToolContext } from "../types.js";
 
 /**
@@ -121,6 +122,8 @@ export async function makeLogWork(ctx: ToolContext) {
       // ไม่รอ — สรุปดัชนีของไฟล์ + อัปขึ้น Drive เบื้องหลัง ของค้างจากรอบก่อนก็ตามไปด้วย
       // ล้มก็ไม่กระทบการจด (ดู portfolio/summarize.ts)
       void processPortfolioFiles();
+      // ให้ ChatGPT/Codex เห็นรายการนี้ใน Second Brain ภายในราวหนึ่งนาที ไม่ต้องรอตารางครึ่งชั่วโมง
+      requestVaultSync();
 
       const entry = await getEntry(entryId);
       ctx.onToolCall("log_work", input.entryId ? `แก้พอร์ตงาน ${entryId.slice(0, 8)}` : "จดพอร์ตงาน");

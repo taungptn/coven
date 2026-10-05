@@ -6,6 +6,7 @@ import {
   savePortfolioFileSummary,
 } from "../db/portfolio.js";
 import { syncPortfolioUploads } from "../integrations/drive/portfolio.js";
+import { requestVaultSync } from "../vault/sync.js";
 import { extractTokens, getClient, hasApiKey, logUsage, supportsRefusalFallback } from "../model/router.js";
 import { fileExists, isPdfMime, readStoredFile } from "../storage/files.js";
 import { shrinkForReading } from "../storage/images.js";
@@ -162,6 +163,8 @@ export function summarizePortfolioFiles(): Promise<number> {
  */
 export async function processPortfolioFiles(): Promise<void> {
   const results = await Promise.allSettled([summarizePortfolioFiles(), syncPortfolioUploads()]);
+  // ดัชนีกับลิงก์ Drive ของไฟล์เพิ่งได้มา — เขียน Second Brain อีกรอบให้ ChatGPT/Codex เห็นด้วย
+  requestVaultSync();
   for (const result of results) {
     if (result.status === "rejected") {
       console.error("[portfolio] งานเบื้องหลังล้มเหลว:", result.reason);

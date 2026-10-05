@@ -7,7 +7,7 @@ import type {
   TaskStatus,
   UsageSummaryDTO,
 } from "@coven/shared";
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
 
 import { db } from "./client.js";
 import {
@@ -606,6 +606,18 @@ export async function listPendingDocuments(): Promise<MonitoredDocumentRow[]> {
     .from(monitoredDocuments)
     .where(isNull(monitoredDocuments.notifiedAt))
     .orderBy(asc(monitoredDocuments.firstSeenAt));
+}
+
+/**
+ * หนังสือที่เข้ามาในช่วงหลัง — ใช้เขียน Second Brain ให้ ChatGPT/Codex รู้ว่าเพิ่งมีอะไรเข้ามา
+ * นับจากวันที่ระบบเห็นครั้งแรก (first_seen_at) ไม่ใช่วันที่ในหนังสือ ซึ่งเป็นข้อความอ่านอย่างเดียว
+ */
+export async function listRecentDocuments(days: number): Promise<MonitoredDocumentRow[]> {
+  return db
+    .select()
+    .from(monitoredDocuments)
+    .where(gte(monitoredDocuments.firstSeenAt, new Date(Date.now() - days * 86_400_000)))
+    .orderBy(desc(monitoredDocuments.firstSeenAt));
 }
 
 export async function markDocumentsNotified(ids: string[]): Promise<void> {

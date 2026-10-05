@@ -2,6 +2,7 @@ import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 
 import { findEntryByPrefix, softDeleteEntry } from "../../db/portfolio.js";
+import { requestVaultSync } from "../../vault/sync.js";
 import type { ToolContext } from "../types.js";
 
 /**
@@ -25,6 +26,7 @@ export function makeForgetWork(ctx: ToolContext) {
         return `ไม่พบรายการรหัส ${input.entryId} (หรือรหัสสั้นจนตรงหลายรายการ) — ค้นด้วย search_portfolio ก่อน`;
       }
       await softDeleteEntry(found.id);
+      requestVaultSync();
       ctx.onToolCall("forget_work", `ซ่อนรายการพอร์ตงาน ${found.id.slice(0, 8)}`);
       return (
         `เอา "${found.title}" (${found.id.slice(0, 8)}) ออกจากพอร์ตแล้ว ` +

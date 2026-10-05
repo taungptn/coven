@@ -84,7 +84,7 @@ pnpm -r typecheck                            # ตรวจ type ทั้ง wo
 
 ```bash
 cd apps/server
-for t in test-agent-system test-agent-admin test-discord-orchestra test-work-portfolio test-cert-agent-wiring test-line-journey test-admin; do
+for t in test-agent-system test-agent-admin test-discord-orchestra test-work-portfolio test-vault test-cert-agent-wiring test-line-journey test-admin; do
   pnpm exec tsx src/dev/$t.ts
 done
 ```
@@ -163,9 +163,16 @@ done
   `search_portfolio` · `forget_work` **ให้โฟ้ดโฟ้ดเท่านั้น** (ข้อมูลส่วนตัว ห้ามให้ตัวที่คุยกับครู)
   ตัวชี้วัด วPA อยู่ที่ `skills/fodfod-dispatcher/context/vpa-indicators.md` — โค้ดอ่านไฟล์เดียวกันไปตรวจรหัส
   แบ่งตาม**ครึ่งปีงบ** (๑ ต.ค.–๓๑ มี.ค. · ๑ เม.ย.–๓๐ ก.ย.) · ดู/ลบ/คืนด้วย `/พอร์ต` ใน Discord
+  **`/ฟ <อธิบาย>` + ไฟล์ = จดลงพอร์ตแน่นอน** ส่งไปโฟ้ดโฟ้ดเสมอพร้อมป้าย `[/ฟ]` (`portfolioCommand` ใน
+  `discord/addressing.ts`) · ส่งแต่ไฟล์ไม่มีข้อความ = โฟ้ดโฟ้ดถามก่อน ไม่จดเอง
   รูปขึ้น Drive โฟลเดอร์ "พอร์ตงานของฉัน" ข้างคลังภาพครู — **ห้ามแชร์ลิงก์** (`integrations/drive/portfolio.ts`)
   ไฟล์ในพอร์ต (รูป · PDF) ถูกอ่านแล้วเขียน**ดัชนี**ว่าเกี่ยวกับอะไร ครั้งเดียวต่อไฟล์ เบื้องหลัง
   (`portfolio/summarize.ts` · opus-5-5 effort low · ราว $0.01 ต่อรูปหรือ PDF หน้าเดียว) —
   โฟ้ดโฟ้ดเองยังไม่อ่านไฟล์ตอนคุย เพราะไฟล์ที่โยนเข้า #office ไม่ใช่ผลงานทุกไฟล์
   ต่างจากคลังภาพที่แชร์ลิงก์ให้ครูทุกคน โฟลเดอร์นี้เห็นได้เฉพาะสมาชิกของ Shared Drive
+- **Second Brain** (ให้ ChatGPT/Codex บนคอมที่ทำงานรู้เรื่องเดียวกับทีม) → `vault/` · โฟลเดอร์ markdown
+  `Second Brain` บน Shared Drive (ไม่แชร์ลิงก์) · **ทางเดียว**: ฐานข้อมูลคือตัวจริง ห้ามเขียนโค้ดอ่านกลับจาก vault
+  เขียนทุกครึ่งชั่วโมง + หลังจดพอร์ต + `/สมอง` · เขียนเฉพาะไฟล์ที่เนื้อเปลี่ยน (manifest ใน `settings`)
+  **ห้ามใส่ในเนื้อไฟล์:** ผลงาน/เกียรติบัตร/รางวัลของครู · LINE user id · เวลาที่เขียน (ทำให้ทุกไฟล์ "เปลี่ยน" ทุกรอบ)
+  ใส่ได้: ข้อมูลโรงเรียน · ทะเบียนบุคลากร (ชื่อ-ตำแหน่ง) · ตัวชี้วัด · พอร์ตของเจ้าของระบบ · โปรเจกต์ · หนังสือ MyOffice · ความจำที่อนุมัติแล้ว
 - งานที่ค้างไว้พร้อมเหตุผลและผลสำรวจ → `docs/backlog/`

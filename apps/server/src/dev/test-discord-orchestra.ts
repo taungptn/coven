@@ -11,7 +11,9 @@
  *
  *   pnpm --filter @coven/server exec tsx src/dev/test-discord-orchestra.ts
  */
-import { getAgent } from "../agents/registry.js";
+import { readFile } from "node:fs/promises";
+
+import { getAgent, listAgents } from "../agents/registry.js";
 import { closeDb } from "../db/client.js";
 import { listRoutes, noticeChannel, resetRoute, setRoute } from "../db/routes.js";
 import type { MonitoredDocumentRow } from "../db/schema.js";
@@ -19,8 +21,10 @@ import {
   agentFromLabel,
   humanizeMentions,
   mentionedUserIds,
+  portfolioCommand,
   resolveAddressee,
 } from "../discord/addressing.js";
+import { PORTFOLIO_MARKER } from "../discord/handlers.js";
 import {
   agentMention,
   clipForShow,
@@ -139,6 +143,37 @@ async function main(): Promise<void> {
     "เลข @ของเอเจ้นท์กลายเป็นชื่อก่อนถึงโมเดล · @คนคงไว้",
     readable === `@กุ้บกิ้บ ช่วยหน่อย <@${HUMAN_USER}>`,
     readable,
+  );
+
+  // ── /ฟ = จดลงพอร์ตแน่นอน ───────────────────────────────────────
+  const cases: Array<[string, boolean, string]> = [
+    ["/ฟ อบรม PLC 3 ต.ค.", true, "อบรม PLC 3 ต.ค."],
+    ["/ฟ", true, ""],
+    ["  /ฟ\nเมื่อวานพานักเรียนแข่ง", true, "เมื่อวานพานักเรียนแข่ง"],
+    ["/ฟอร์มลาป่วย", false, "/ฟอร์มลาป่วย"],
+    ["ช่วยร่าง /ฟ", false, "ช่วยร่าง /ฟ"],
+  ];
+  const parsed = cases.map(([text]) => portfolioCommand(text));
+  expect(
+    "/ฟ จับเฉพาะคำสั่งขึ้นต้น ไม่จับ /ฟอร์ม หรือ /ฟ กลางประโยค · ตัดคำสั่งออกจากเนื้อ",
+    cases.every(([, matched, rest], i) => parsed[i]?.matched === matched && parsed[i]?.rest === rest),
+    parsed.map((p) => `${p.matched ? "✓" : "·"}${p.rest.slice(0, 10)}`).join(" | "),
+  );
+  const keeper = listAgents().find((agent) =>
+    (agent.allowedTools as readonly string[]).includes("log_work"),
+  );
+  expect(
+    "/ฟ ไปหาตัวที่ถือกุญแจจดพอร์ต (โฟ้ดโฟ้ด) ไม่ใช่ตัวที่คุยกับครู",
+    keeper?.id === "fodfod" && !keeper.internalOnly,
+    keeper?.id ?? "ไม่มี",
+  );
+  expect(
+    "ป้าย [/ฟ] ที่ใส่ในโจทย์ ตรงกับที่สกิลโฟ้ดโฟ้ดสั่งให้ดู",
+    PORTFOLIO_MARKER.startsWith("[/ฟ]") &&
+      (await readFile(new URL("../skills/fodfod-dispatcher/SKILL.md", import.meta.url), "utf8")).includes(
+        "`[/ฟ]`",
+      ),
+    PORTFOLIO_MARKER.slice(0, 20),
   );
 
   // ── การส่งต่อที่ขึ้นให้เห็น ─────────────────────────────────────

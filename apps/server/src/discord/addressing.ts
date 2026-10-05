@@ -95,3 +95,19 @@ export function humanizeMentions(
     return name ? `@${name}` : raw;
   });
 }
+
+/**
+ * `/ฟ <คำอธิบาย>` = สั่งจดลงพอร์ตแน่นอน — ไม่ต้องให้โฟ้ดโฟ้ดเดาว่าเป็นงานให้ทำหรือผลงาน
+ *
+ * เจ้าของระบบเข้าใจ `/ฟ` ว่า "ไฟล์นี้จดลงพอร์ต" ตั้งแต่แรก ซึ่งเป็นความหมายที่ดีกว่าที่ออกแบบไว้
+ * (เดิมจะใช้เป็นคำสั่งอัปเดต Second Brain) — ส่งไฟล์เข้าห้องเดียวกับที่สั่งงาน การตีความจาก
+ * รูปประโยคพลาดได้ คำนำหน้าทำให้ชัดโดยไม่ต้องย้ายห้อง
+ *
+ * ต้องตามด้วยช่องว่างหรือจบข้อความ — "/ฟอร์ม" ไม่ใช่คำสั่งนี้
+ */
+const PORTFOLIO_PREFIX = /^\s*\/ฟ(?=\s|$)\s*/;
+
+export function portfolioCommand(content: string): { matched: boolean; rest: string } {
+  const match = PORTFOLIO_PREFIX.exec(content);
+  return match ? { matched: true, rest: content.slice(match[0].length).trim() } : { matched: false, rest: content };
+}

@@ -5,6 +5,7 @@ import { config } from "../config.js";
 
 export const RUN_TASK_QUEUE = "run-task";
 export const CHECK_MYOFFICE_QUEUE = "check-myoffice";
+export const SYNC_VAULT_QUEUE = "sync-vault";
 
 export interface RunTaskJob {
   taskId: string;
@@ -28,6 +29,7 @@ export async function startQueue(): Promise<PgBoss> {
   await instance.start();
   await instance.createQueue(RUN_TASK_QUEUE);
   await instance.createQueue(CHECK_MYOFFICE_QUEUE);
+  await instance.createQueue(SYNC_VAULT_QUEUE);
 
   boss = instance;
   return instance;
@@ -69,4 +71,20 @@ export async function scheduleMyOfficeCheck(cron: string): Promise<void> {
 
 export async function unscheduleMyOfficeCheck(): Promise<void> {
   await getQueue().unschedule(CHECK_MYOFFICE_QUEUE);
+}
+
+/**
+ * เขียน Second Brain ตามตาราง — ตาข่ายรองรับการเปลี่ยนทุกทาง
+ *
+ * ข้อมูลใน vault เปลี่ยนได้จากหลายที่ (แก้ทะเบียนจากหน้าเว็บ · หนังสือเข้า · ปิดกล่อง)
+ * แทนที่จะไปแทรกคำสั่งเขียนทุกจุด ตรวจทุกครึ่งชั่วโมงแล้วเขียนเฉพาะไฟล์ที่เนื้อเปลี่ยน
+ * รอบที่ไม่มีอะไรเปลี่ยนจึงไม่แตะ Drive เลย (ดู planWrites ใน vault/render.ts)
+ */
+export async function scheduleVaultSync(): Promise<void> {
+  await getQueue().schedule(
+    SYNC_VAULT_QUEUE,
+    "*/30 * * * *",
+    {},
+    { tz: "Asia/Bangkok", retryLimit: 0 },
+  );
 }

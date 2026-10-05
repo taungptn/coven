@@ -21,8 +21,10 @@ import {
   scoutPause,
 } from "../integrations/myoffice/guard.js";
 import { notifyTaskFailed, notifyTaskFinished } from "../notify/index.js";
+import { syncVault } from "../vault/sync.js";
 import {
   CHECK_MYOFFICE_QUEUE,
+  SYNC_VAULT_QUEUE,
   getQueue,
   RUN_TASK_QUEUE,
   type RunTaskJob,
@@ -189,6 +191,18 @@ export async function startWorker(): Promise<void> {
               "ผ่านแล้วค่อย `/หนังสือ เปิด`"
           : `🔴 ตรวจ MyOffice ล้มเหลว: ${message}`,
       ).catch(() => undefined);
+    }
+  });
+
+  await boss.work(SYNC_VAULT_QUEUE, async () => {
+    try {
+      const result = await syncVault();
+      if (result.written.length > 0) {
+        console.log(`[vault] เขียน Second Brain ${result.written.length} ไฟล์: ${result.written.join(", ")}`);
+      }
+    } catch (error) {
+      // ไม่เตือนใน #alerts — สำเนาเก่าไปหนึ่งรอบไม่เสียหาย รอบหน้าลองใหม่เอง
+      console.error("[vault] เขียน Second Brain ไม่สำเร็จ:", error);
     }
   });
 

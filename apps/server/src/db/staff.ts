@@ -396,3 +396,23 @@ export async function staffProfiles(ids?: number[]): Promise<StaffProfile[]> {
 
   return rows.map((row) => ({ ...row, heads: headOf.get(row.id) ?? [] }));
 }
+
+/**
+ * บรรทัดเดียวบอกว่าคนนี้เป็นใคร — ชื่อ ตำแหน่ง วิทยฐานะ กลุ่มสาระ หน้าที่ หัวหน้าอะไร
+ *
+ * ใช้ทั้งตอนเอเจ้นท์ค้นทะเบียน (find_staff) และตอนเขียน Second Brain ให้ ChatGPT/Codex อ่าน
+ * ชื่อกับตำแหน่งในหนังสือราชการต้องตรงกันทุกที่ จึงมีที่ประกอบที่เดียว
+ */
+export function describeStaff(row: StaffProfile): string {
+  const parts = [
+    row.position,
+    row.standing,
+    row.subjectGroup ? `กลุ่มสาระ${row.subjectGroup}` : undefined,
+    row.jobTitle,
+    row.heads.length > 0 ? `หัวหน้า${row.heads.join(" · หัวหน้า")}` : undefined,
+    row.actingOrder ? `รักษาการลำดับ ${row.actingOrder}` : undefined,
+    row.isActive ? undefined : "พ้นหน้าที่แล้ว",
+  ].filter((part): part is string => Boolean(part));
+
+  return parts.length > 0 ? `${row.name} — ${parts.join(" · ")}` : row.name;
+}

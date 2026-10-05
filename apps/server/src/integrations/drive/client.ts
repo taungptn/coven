@@ -243,6 +243,35 @@ export class GoogleDriveClient {
   }
 
   /**
+   * เขียนเนื้อไฟล์ใหม่ทับไฟล์เดิม — id เดิม ลิงก์เดิม
+   *
+   * ใช้กับ Second Brain ที่ระบบเขียนไฟล์ชุดเดิมซ้ำทุกครั้งที่ข้อมูลเปลี่ยน ถ้าอัปเป็นไฟล์ใหม่
+   * Drive จะมีไฟล์ชื่อซ้ำกันเต็มโฟลเดอร์ (Drive ยอมให้ชื่อซ้ำ) และ Drive for desktop บนคอม
+   * จะเห็นเป็น "README (1).md" "README (2).md" แทนที่จะเป็นไฟล์เดิมที่ถูกแก้
+   *
+   * คืน false เมื่อไฟล์ไม่อยู่แล้ว (มีคนลบบน Drive) — ผู้เรียกสร้างใหม่ได้เอง
+   */
+  async updateFileContent(fileId: string, mimeType: string, data: Buffer): Promise<boolean> {
+    const token = await this.accessToken();
+    const response = await fetch(
+      `${UPLOAD_URL}/${encodeURIComponent(fileId)}?uploadType=media&supportsAllDrives=true&fields=id`,
+      {
+        method: "PATCH",
+        headers: { authorization: `Bearer ${token}`, "content-type": mimeType },
+        body: new Uint8Array(data),
+      },
+    );
+    if (response.status === 404) return false;
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new Error(
+        `เขียนทับไฟล์บน Drive ไม่สำเร็จ (HTTP ${response.status}): ${detail.slice(0, 300)}`,
+      );
+    }
+    return true;
+  }
+
+  /**
    * เปิดให้ "ใครมีลิงก์ก็เปิดดูได้" — ใช้กับโฟลเดอร์รากของคลังภาพเท่านั้น
    *
    * Shared Drive ทั้งไดรฟ์แชร์ด้วยลิงก์ไม่ได้ เปิดได้เฉพาะสมาชิกไดรฟ์

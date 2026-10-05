@@ -1,7 +1,7 @@
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 
-import { matchStaffByThaiName, staffProfiles } from "../../db/staff.js";
+import { describeStaff, matchStaffByThaiName, staffProfiles } from "../../db/staff.js";
 import type { ToolContext } from "../types.js";
 
 /**
@@ -47,7 +47,7 @@ export function makeFindStaff(_ctx: ToolContext) {
         const all = await staffProfiles();
         return (
           `ทะเบียนบุคลากรที่ยังปฏิบัติหน้าที่ ${all.length} คน\n` +
-          all.map((row) => `- ${describe(row)}`).join("\n")
+          all.map((row) => `- ${describeStaff(row)}`).join("\n")
         );
       }
 
@@ -61,7 +61,7 @@ export function makeFindStaff(_ctx: ToolContext) {
 
       const found = await staffProfiles(hits.map((hit) => hit.id));
       if (found.length === 1) {
-        return `พบ ๑ คน: ${describe(found[0]!)}`;
+        return `พบ ๑ คน: ${describeStaff(found[0]!)}`;
       }
 
       /**
@@ -72,23 +72,8 @@ export function makeFindStaff(_ctx: ToolContext) {
        */
       return (
         `พบ ${found.length} คนที่ชื่อใกล้เคียง "${query}" — ถามผู้ใช้ให้ชี้ว่าคนไหน\n` +
-        found.map((row) => `- ${describe(row)}`).join("\n")
+        found.map((row) => `- ${describeStaff(row)}`).join("\n")
       );
     },
   });
-}
-
-/** บรรทัดเดียวที่บอกทุกอย่างที่ต้องใช้ตอนเขียนหนังสือ */
-function describe(row: Awaited<ReturnType<typeof staffProfiles>>[number]): string {
-  const parts = [
-    row.position,
-    row.standing,
-    row.subjectGroup ? `กลุ่มสาระ${row.subjectGroup}` : undefined,
-    row.jobTitle,
-    row.heads.length > 0 ? `หัวหน้า${row.heads.join(" · หัวหน้า")}` : undefined,
-    row.actingOrder ? `รักษาการลำดับ ${row.actingOrder}` : undefined,
-    row.isActive ? undefined : "พ้นหน้าที่แล้ว",
-  ].filter((part): part is string => Boolean(part));
-
-  return parts.length > 0 ? `${row.name} — ${parts.join(" · ")}` : row.name;
 }

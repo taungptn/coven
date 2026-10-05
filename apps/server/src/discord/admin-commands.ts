@@ -42,6 +42,7 @@ import {
   vpaIndicators,
 } from "../db/portfolio.js";
 import { enqueueTask, scheduleMyOfficeCheck } from "../queue/index.js";
+import { syncVault } from "../vault/sync.js";
 import { config } from "../config.js";
 import { MyOfficeLoginError } from "../integrations/myoffice/client.js";
 import {
@@ -158,6 +159,10 @@ export async function handleAdminCommand(
       await replyMyOffice(message, argument);
       return true;
 
+    case "/สมอง":
+      await replySecondBrain(message);
+      return true;
+
     case "/ยกเลิก":
       await replyCancel(message, argument);
       return true;
@@ -181,9 +186,12 @@ export async function handleAdminCommand(
           "`/แยก <ชื่อเรื่อง>` — แตกเธรดไว้คุยกับผมเรื่องนั้นแยก\n" +
           "`/คืน` — คืนเธรดนี้ให้ผม\n\n" +
           "**พอร์ตงาน** — เล่าสิ่งที่ทำในห้องนี้ได้เลย ผมจดให้เอง แบ่งตามครึ่งปีงบ\n" +
+          "`/ฟ <บอกว่าคืออะไร>` + แนบไฟล์ — **จดลงพอร์ตแน่นอน** ไม่ต้องให้ผมเดาว่าเป็นงานให้ทำหรือผลงาน\n" +
           "`/พอร์ต` — ล่าสุด ๑๐ รายการ · `/พอร์ต ตัวชี้วัด` — ครึ่งปีนี้ข้อไหนมีแล้ว ข้อไหนยังว่าง " +
           "(`/พอร์ต ตัวชี้วัด ปี` = ทั้งปีงบ)\n" +
           "`/พอร์ต ลบ <รหัส>` · `/พอร์ต คืน <รหัส>`\n\n" +
+          "**Second Brain** (ให้ ChatGPT/Codex บนคอมรู้เรื่องเดียวกับทีม)\n" +
+          "`/สมอง` — เขียนลง Drive ทันทีหนึ่งรอบ และบอกลิงก์โฟลเดอร์ (ปกติเขียนเองทุกครึ่งชั่วโมง)\n\n" +
           "**หนังสือ MyOffice**\n" +
           "`/หนังสือ` ดูสถานะ · `/หนังสือ ตรวจ` เข้าไปดูทันทีหนึ่งรอบ · " +
           "`/หนังสือ เปิด` เปิดกลับหลังระบบหยุดเองเพราะล็อกอินไม่ผ่าน\n\n" +
@@ -493,6 +501,32 @@ async function replyHandOver(message: Message, argument: string): Promise<void> 
       (voice || agentBot(agentId) ? " และจะตอบในชื่อกับรูปของตัวเอง" : "") +
       "\nอยากกลับไปเหมือนเดิมพิมพ์ `/คืน`",
   );
+}
+
+/**
+ * เขียน Second Brain ทันทีหนึ่งรอบ แล้วบอกว่าอยู่ไหน — โค้ดล้วน ไม่เรียกโมเดล
+ *
+ * ปกติเขียนเองทุกครึ่งชั่วโมงและหลังจดพอร์ต คำสั่งนี้มีไว้ตอนเพิ่งแก้ข้อมูลจากหน้าเว็บ
+ * แล้วอยากให้ ChatGPT/Codex บนคอมเห็นทันที และไว้หาลิงก์โฟลเดอร์
+ */
+async function replySecondBrain(message: Message): Promise<void> {
+  try {
+    const result = await syncVault();
+    if (result.skipped) {
+      await message.reply("ยังไม่ได้ตั้งค่า Google Drive ครับ — Second Brain ไม่มีที่ให้เขียน");
+      return;
+    }
+    await message.reply(
+      (result.written.length > 0
+        ? `เขียนใหม่ ${result.written.length} ไฟล์: ${result.written.map((path) => `\`${path}\``).join(" ")}`
+        : `ไม่มีไฟล์ไหนเปลี่ยนครับ (${result.unchanged} ไฟล์ตรงกับข้อมูลล่าสุดแล้ว)`) +
+        `\nโฟลเดอร์: ${result.folderUrl}\n` +
+        "บนคอม: Google Drive for desktop → Shared drives → `Second Brain` ให้ Codex อ่านจากตรงนั้นได้เลย",
+    );
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    await message.reply(`เขียน Second Brain ไม่สำเร็จ: ${text.slice(0, 300)}`);
+  }
 }
 
 /**
